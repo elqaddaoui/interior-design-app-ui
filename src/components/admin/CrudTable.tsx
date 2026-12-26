@@ -111,7 +111,7 @@ export function CrudTable<T extends { id: string; visible?: boolean }>({ rows, v
     return <View onLayout={measure}><View testID="crud-visual-grid" style={{ flexDirection: 'row', flexWrap: 'wrap', margin: -5 }}>
       {visibleRows.map((r, i) => {
         const v = view(r, currentPage * pageSize + i);
-        return <DragRow key={r.id} id={r.id} reorder={reorder} layout="grid" handleTone="light" onMove={onMove ? (d) => onMove(r, d) : undefined} style={{ width: `${100 / columns}%`, padding: 5, minWidth: 0 }}>{(handle) => (
+        return <DragRow key={r.id} id={r.id} reorder={reorder} layout="grid" gap={0} pad={5} handleTone="light" onMove={onMove ? (d) => onMove(r, d) : undefined} style={{ width: `${100 / columns}%`, padding: 5, minWidth: 0 }}>{(handle) => (
           <SearchTarget id={r.id}><RevealTarget id={r.id}><RightClick items={() => itemMenu?.(r)} disabled={!itemMenu}>
               <Card className={`overflow-hidden rounded-3xl ${isOn(r) ? 'border-primary' : ''}`} style={{ borderWidth: isOn(r) ? 2 : 1 }}>
                 <Pressable testID={rowTestID ? `${rowTestID}-${r.id}` : undefined} {...press(r)} className={r.visible === false ? 'opacity-60' : ''}>

@@ -15,10 +15,12 @@ const { buildBrief, normalizeColors, ROOM_EN, STYLE_NOTES, clean, unknownPlaceho
 const { cleanRules, resolveRules, defaultRules } = require('./rules');
 const { BLOCKS, DEFAULT_ORDER, PLACEHOLDERS, DEFAULT_OFF } = require('./blocks');
 const { sniffMime, imageSize, fitSize } = require('./image');
+const cloudflare = require('./cloudflare');
 
 const KEY_RE = /^[A-Za-z0-9_.\-]{12,300}$/;
 const ENGINES = {
   pollinations: { label: 'Pollinations', base: 'https://gen.pollinations.ai/v1', env: 'POLLINATIONS_API_KEY', baseEnv: 'POLLINATIONS_BASE_URL' },
+  cloudflare: { label: 'Cloudflare Workers AI', base: cloudflare.BASE, env: 'CLOUDFLARE_AI_TOKEN', keyRe: cloudflare.KEY_RE },
   openai: { label: 'OpenAI-compatible', base: 'https://api.openai.com/v1', env: 'IMAGEGEN_API_KEY', baseEnv: 'IMAGEGEN_BASE_URL' },
 };
 /** Pollinations models we know: can it take a photo, how many references, is it on the free tier. */
@@ -29,6 +31,14 @@ const CATALOG = {
   'tongyi-mai/z-image-turbo': { title: 'Z-Image Turbo', i2i: false, refs: 0, free: true },
   'black-forest-labs/flux.1-schnell': { title: 'FLUX.1 Schnell', i2i: false, refs: 0, free: true },
 };
+/** Cloudflare's free allowance renews every day, so its models lead the built-in list whenever a Cloudflare key exists. */
+const CF_KLEIN = '@cf/black-forest-labs/flux.2-klein-4b'.replace('flux.2', 'flux-2');
+CATALOG[CF_KLEIN] = { title: 'FLUX.2 Klein (Cloudflare)', i2i: true, refs: cloudflare.MAX_INPUTS, free: true };
+CATALOG['@cf/black-forest-labs/flux-1-schnell'] = { title: 'FLUX.1 Schnell (Cloudflare)', i2i: false, refs: 0, free: true };
+const CF_CHAIN_I2I = [CF_KLEIN];
+const CF_CHAIN_T2I = ['@cf/black-forest-labs/flux-1-schnell'];
+const envKeyOf = (engine, env) => (engine === 'cloudflare' ? cloudflare.envKey(env) : env[ENGINES[engine].env] || '');
+const keyPattern = engine => ENGINES[engine].keyRe || KEY_RE;
 const CHAIN_I2I = ['black-forest-labs/flux.2-klein-4b', 'black-forest-labs/flux.1-kontext-pro', 'microsoft/mai-image-2.6-flash'];
 const CHAIN_T2I = ['tongyi-mai/z-image-turbo', 'black-forest-labs/flux.1-schnell', 'black-forest-labs/flux.2-klein-4b'];
 const MAX_IMAGE = 8 * 1024 * 1024;
@@ -37,6 +47,7 @@ const list = value => String(value || '').split(',').map(v => v.trim()).filter(B
 const lt = (text, lang = 'fr') => (text && (text[lang] || text.fr || text.ar || text.dar)) || '';
 
 function capability(engine, model) {
+  if (engine === 'cloudflare') return CATALOG[model] || { title: model.split('/').pop(), i2i: cloudflare.editsPhotos(model), refs: cloudflare.editsPhotos(model) ? cloudflare.MAX_INPUTS : 0, free: true };
   if (engine === 'pollinations') { const known = CATALOG[model] || CATALOG[`black-forest-labs/${model}`]; if (known) return known; }
   // Unknown model: gpt-image / flux style editors take photos; DALL-E 3, schnell/turbo style models do not.
   return { title: model, i2i: !/dall-e-3|schnell|turbo|sdxl-base/i.test(model), refs: 1, free: false };
@@ -62,16 +73,22 @@ function createImageGen(db, { env = process.env, fetch: fetchImpl = globalThis.f
   const managedOf = () => (platform ? platform.managed('image') : null);
   async function keyOf(engine, modelKey) {
     const managed = await managedOf();
+    const fromEnv = envKeyOf(engine, env);
     if (managed) {
       if (managed.api && managed.api.provider === engine) return { key: managed.api.key, source: 'platform' };
-      return env[ENGINES[engine].env] ? { key: env[ENGINES[engine].env], source: 'env' } : { key: '', source: 'none' };
+      if (fromEnv) return { key: fromEnv, source: 'env' };
+      // Autopilot may also use the platform's OTHER free connections (e.g. Cloudflare next to a Pollinations default).
+      const spare = engine !== 'openai' && (await autopilot()) ? await platform.spare?.('image', engine) : null;
+      return spare ? { key: spare, source: 'platform' } : { key: '', source: 'none' };
     }
-    if (typeof modelKey === 'string' && modelKey.trim() && KEY_RE.test(modelKey.trim())) return { key: modelKey.trim(), source: 'model' };
-    if (env[ENGINES[engine].env]) return { key: env[ENGINES[engine].env], source: 'env' };
+    if (typeof modelKey === 'string' && keyPattern(engine).test(modelKey.trim())) return { key: modelKey.trim(), source: 'model' };
+    if (fromEnv) return { key: fromEnv, source: 'env' };
     const key = (await storedKeys())[engine];
     return { key: typeof key === 'string' ? key : '', source: key ? 'db' : 'none' };
   }
+  const autopilot = async () => { try { return !!(await finder?.getSettings?.())?.autopilot; } catch { return false; } };
   async function baseFor(engine, model) {
+    if (engine === 'cloudflare') return cloudflare.BASE; // fixed: the token never travels to a typed address
     const managed = await managedOf();
     // Managed: only the address set in the API manager (or the engine default) is ever used, never a store-typed URL.
     if (managed) return String((managed.api?.provider === engine && managed.api.base) || env[ENGINES[engine].baseEnv] || ENGINES[engine].base).replace(/\/+$/, '');
@@ -82,7 +99,7 @@ function createImageGen(db, { env = process.env, fetch: fetchImpl = globalThis.f
   async function status() {
     const engines = {};
     for (const name of Object.keys(ENGINES)) { const { source } = await keyOf(name); engines[name] = { label: ENGINES[name].label, configured: source !== 'none', source }; }
-    return { managed: !!(await managedOf()), engines, live: Object.values(engines).some(engine => engine.configured), chainI2I: chainOf(true), chainT2I: chainOf(false), rotation: await rotationInfo() };
+    return { managed: !!(await managedOf()), engines, live: Object.values(engines).some(engine => engine.configured), chainI2I: chainOf(true, engines), chainT2I: chainOf(false, engines), rotation: await rotationInfo() };
   }
   /** Write-only: a string stores/replaces a key, an empty string removes it, undefined leaves it alone. */
   async function setKeys(input) {
@@ -95,7 +112,7 @@ function createImageGen(db, { env = process.env, fetch: fetchImpl = globalThis.f
       if (typeof value !== 'string') throw fail(400, 'INVALID_KEY');
       const trimmed = value.trim();
       if (!trimmed) delete current[name];
-      else if (!KEY_RE.test(trimmed)) throw fail(400, 'INVALID_KEY');
+      else if (!keyPattern(name).test(trimmed)) throw fail(400, 'INVALID_KEY');
       else current[name] = trimmed;
       for (const key of [...cooling.keys()]) if (key.startsWith(`${name}|`)) cooling.delete(key);
     }
@@ -103,7 +120,7 @@ function createImageGen(db, { env = process.env, fetch: fetchImpl = globalThis.f
     keysCache = { at: clock(), value: current };
     return status();
   }
-  const chainOf = i2i => (list(env[i2i ? 'IMAGEGEN_MODELS_I2I' : 'IMAGEGEN_MODELS_T2I']).concat(i2i ? CHAIN_I2I : CHAIN_T2I)).filter((m, i, all) => all.indexOf(m) === i);
+  const chainOf = (i2i, engines) => [...(engines?.cloudflare?.configured ? (i2i ? CF_CHAIN_I2I : CF_CHAIN_T2I) : []), ...list(env[i2i ? 'IMAGEGEN_MODELS_I2I' : 'IMAGEGEN_MODELS_T2I']), ...(i2i ? CHAIN_I2I : CHAIN_T2I)].filter((m, i, all) => all.indexOf(m) === i);
 
   /** Models to try, in order: the admin's model for the tool first, then the free chain. */
   async function candidates(rows, needImage) {
@@ -124,8 +141,9 @@ function createImageGen(db, { env = process.env, fetch: fetchImpl = globalThis.f
     if (finder) {
       let proven = [];
       try { proven = await finder.chain(needImage); } catch { /* the built-in chain follows */ }
-      for (const item of proven) await add('pollinations', item.model, { label: item.label, cap: { title: item.label, i2i: needImage ? true : (CATALOG[item.model]?.i2i ?? false), refs: item.refs, free: true } });
+      for (const item of proven) { const engine = item.engine || 'pollinations'; await add(engine, item.model, { label: item.label, cap: { title: item.label, i2i: needImage ? true : (CATALOG[item.model]?.i2i ?? false), refs: item.refs, free: true } }); }
     }
+    for (const model of needImage ? CF_CHAIN_I2I : CF_CHAIN_T2I) await add('cloudflare', model);
     for (const model of chainOf(needImage)) await add('pollinations', model);
     return out;
   }
@@ -214,6 +232,15 @@ function createImageGen(db, { env = process.env, fetch: fetchImpl = globalThis.f
   const dataUri = image => `data:${image.mime};base64,${image.body.toString('base64')}`;
 
   async function callEngine(candidate, { prompt, photo, references = [], size, signal }) {
+    if (candidate.engine === 'cloudflare') {
+      const { url, options } = await cloudflare.buildRequest({ key: candidate.key, model: candidate.model, prompt, pictures: photo ? [photo.body, ...references.map(x => x.body)] : [], size });
+      const response = await timed(url, options, signal);
+      if (!response.ok) throw Object.assign(new Error(`cloudflare ${response.status}`), { statusCode: response.status });
+      const bytes = await cloudflare.readPicture(response);
+      const mime = bytes && sniffMime(bytes);
+      if (!mime) throw new Error('not an image');
+      return { bytes, mime };
+    }
     const headers = { Authorization: `Bearer ${candidate.key}`, 'Content-Type': 'application/json' };
     const withImage = !!photo;
     let body;

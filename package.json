@@ -107,5 +107,8 @@
   "private": true,
   "engines": {
     "node": ">=22.13"
+  },
+  "optionalDependencies": {
+    "sharp": "^0.34.5"
   }
 }

@@ -209,7 +209,7 @@ const models: EntityConfig<'models'> = {
     { kind: 'text', key: 'name', label: c.t('admin.f.name'), required: true },
     { kind: 'text', key: 'provider', label: c.t('admin.f.provider'), required: true },
     { kind: 'text', key: 'modelName', label: c.t('admin.f.modelName'), required: true },
-    { kind: 'select', key: 'engine', label: c.t('admin.f.engine'), options: () => [{ value: '', label: c.t('admin.f.engineAuto') }, { value: 'pollinations', label: 'Pollinations' }, { value: 'openai', label: c.t('admin.ai.openai') }] },
+    { kind: 'select', key: 'engine', label: c.t('admin.f.engine'), options: () => [{ value: '', label: c.t('admin.f.engineAuto') }, { value: 'pollinations', label: 'Pollinations' }, { value: 'cloudflare', label: 'Cloudflare Workers AI' }, { value: 'openai', label: c.t('admin.ai.openai') }] },
     { kind: 'text', key: 'baseUrl', label: c.t('admin.f.baseUrl') },
     { kind: 'secret', key: 'apiKey', label: c.t('admin.f.apiKey') },
     { kind: 'bool', key: 'enabled', label: c.t('admin.f.enabled') },

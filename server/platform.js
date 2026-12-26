@@ -17,11 +17,12 @@ const { PROVIDERS, safeUrl } = require('./chat');
 const { createUsage } = require('./usage');
 const { createNotices } = require('./notices');
 const { createNoticePush } = require('./notice-push');
+const cloudflare = require('./imagegen/cloudflare');
 const TENANT_ID = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const KINDS = ['image', 'text', 'other'];
-const IMAGE_PROVIDERS = ['pollinations', 'openai'];
+const IMAGE_PROVIDERS = ['pollinations', 'cloudflare', 'openai'];
 const TEXT_PROVIDERS = [...Object.keys(PROVIDERS).filter(id => PROVIDERS[id].env), 'custom'];
 const KEY_RE = /^[A-Za-z0-9_.\-]{12,300}$/;
 const MAX_CREDITS = 100000000;
@@ -31,7 +32,7 @@ const newId = () => `api_${crypto.randomBytes(5).toString('hex')}`;
 
 /** What each kind may connect to (the console builds its form from this). */
 const CATALOG = {
-  image: IMAGE_PROVIDERS.map(id => ({ id, label: id === 'openai' ? 'OpenAI-compatible' : 'Pollinations', needsUrl: id === 'openai', needsModel: false })),
+  image: IMAGE_PROVIDERS.map(id => ({ id, label: id === 'openai' ? 'OpenAI-compatible' : id === 'cloudflare' ? 'Cloudflare Workers AI' : 'Pollinations', needsUrl: id === 'openai', needsModel: false })),
   text: TEXT_PROVIDERS.map(id => ({ id, label: id === 'custom' ? 'OpenAI-compatible (custom)' : PROVIDERS[id].label, needsUrl: id === 'custom', needsModel: id === 'custom' })),
   other: [{ id: 'other', label: 'Other / future API', needsUrl: false, needsModel: false }],
 };
@@ -92,8 +93,18 @@ function createPlatform(db, { env = process.env, clock = Date.now, sendPush } = 
     const row = rows.find(r => r.is_default) || rows[0];
     if (row) return { key: row.api_key, base: row.base_url, source: 'manager' };
     const item = ENV_KEYS.find(x => x.kind === kind && x.provider === provider);
-    const value = item ? String(env[item.variable] || '').trim() : '';
+    const value = item ? envValue(item) : '';
     return value ? { key: value, base: item.baseVariable ? String(env[item.baseVariable] || '').trim() : '', source: 'env' } : null;
+  }
+
+  /**
+   * A free-engine key of ANOTHER enabled platform connection, for Autopilot fallbacks of a managed store that is not linked to a specific
+   * connection (a linked store only ever uses its own link).
+   */
+  async function spare(tenantId, kind, provider) {
+    const policy = await policyOf(tenantId);
+    if (policy.mode !== 'platform' || policy.links[kind]) return null;
+    return (await apiRows()).find(row => row.kind === kind && row.provider === provider && row.enabled && row.api_key)?.api_key || null;
   }
 
   /** One atomic step: take `n` credits unless that would pass the store's limit. */
@@ -141,6 +152,7 @@ function createPlatform(db, { env = process.env, clock = Date.now, sendPush } = 
   /** The handle tenant modules receive. The id is fixed at construction (bundle.js), so no caller can name another tenant. */
   const forTenant = (tenantId, { onChange } = {}) => ({
     managed: kind => managed(tenantId, kind),
+    spare: (kind, provider) => spare(tenantId, kind, provider),
     /** 'platform' = the super admin manages this store's AI connections (the store's administrators see no API detail), 'own' otherwise. */
     mode: async () => (await policyOf(tenantId)).mode,
     hasRoom: n => hasRoom(tenantId, n),
@@ -345,7 +357,7 @@ function createPlatform(db, { env = process.env, clock = Date.now, sendPush } = 
     if (body?.label !== undefined || !previous) out.label = clean(body?.label, 60) || (CATALOG[kind].find(p => p.id === provider)?.label ?? provider);
     const key = typeof body?.apiKey === 'string' ? body.apiKey.trim() : '';
     if (key) {
-      if (kind === 'other' ? key.length < 4 || key.length > 500 || /[\u0000-\u001f]/.test(key) : !KEY_RE.test(key)) throw fail(400, 'INVALID_KEY');
+      if (kind === 'other' ? key.length < 4 || key.length > 500 || /[\u0000-\u001f]/.test(key) : !(out.provider === 'cloudflare' ? cloudflare.KEY_RE : KEY_RE).test(key)) throw fail(400, 'INVALID_KEY');
       out.api_key = key;
     } else if (!previous) throw fail(400, 'INVALID_KEY');
     if (body?.enabled !== undefined) out.enabled = body.enabled ? 1 : 0;
@@ -383,9 +395,11 @@ function createPlatform(db, { env = process.env, clock = Date.now, sendPush } = 
   /** Environment variables (host settings) the app reads for each kind. Never returned: only a masked hint. */
   const ENV_KEYS = [
     { kind: 'image', provider: 'pollinations', variable: 'POLLINATIONS_API_KEY', baseVariable: 'POLLINATIONS_BASE_URL' },
+    { kind: 'image', provider: 'cloudflare', variable: 'CLOUDFLARE_AI_TOKEN', read: cloudflare.envKey },
     { kind: 'image', provider: 'openai', variable: 'IMAGEGEN_API_KEY', baseVariable: 'IMAGEGEN_BASE_URL' },
     ...Object.keys(PROVIDERS).filter(id => PROVIDERS[id].env).map(id => ({ kind: 'text', provider: id, variable: PROVIDERS[id].env })),
   ];
+  const envValue = item => (item.read ? item.read(env) : String(env[item.variable] || '').trim());
   const STORE_KEYS = [{ setting: 'image_keys', kind: 'image' }, { setting: 'chat_keys', kind: 'text' }];
   const hintOf = key => `…${String(key).slice(-4)}`;
   const labelOf = (kind, provider) => CATALOG[kind].find(p => p.id === provider)?.label ?? provider;
@@ -397,7 +411,7 @@ function createPlatform(db, { env = process.env, clock = Date.now, sendPush } = 
     const known = new Set((await db.query('SELECT kind,provider,api_key FROM saas_apis')).map(row => `${row.kind}|${row.provider}|${row.api_key}`));
     const envKeys = [];
     for (const item of ENV_KEYS) {
-      const value = String(env[item.variable] || '').trim();
+      const value = envValue(item);
       if (value) envKeys.push({ kind: item.kind, provider: item.provider, label: labelOf(item.kind, item.provider), variable: item.variable, hint: hintOf(value), added: known.has(`${item.kind}|${item.provider}|${value}`) });
     }
     const stores = [];
@@ -425,7 +439,7 @@ function createPlatform(db, { env = process.env, clock = Date.now, sendPush } = 
     let key = '', base = '', where = null;
     if (body?.source === 'env') {
       const item = ENV_KEYS.find(x => x.kind === kind && x.provider === provider);
-      key = item ? String(env[item.variable] || '').trim() : '';
+      key = item ? envValue(item) : '';
       base = item?.baseVariable ? String(env[item.baseVariable] || '').trim() : '';
     } else if (body?.source === 'store') {
       const spec = STORE_KEYS.find(x => x.kind === kind);

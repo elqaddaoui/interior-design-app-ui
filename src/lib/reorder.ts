@@ -25,3 +25,21 @@ export function moveTo<T extends { id: string }>(rows: T[], ids: string[], targe
   rest.splice(rest.findIndex((row) => row.id === targetId) + (firstAt < targetAt ? 1 : 0), 0, ...moving);
   return rest;
 }
+
+export type SlotRect = { x: number; y: number; w: number; h: number };
+/**
+ * The slot the pointer designates: the one under it, else the nearest one (row first, then column, so the space after the last tile of a
+ * row or beside the grid belongs to that row). Every slot takes part, including the dragged one's own, so going back home is seen as such.
+ */
+export function nearestSlot(rects: Iterable<readonly [string, SlotRect]>, x: number, y: number): string | null {
+  let best: string | null = null, bestY = Infinity, bestX = Infinity;
+  for (const [id, r] of rects) {
+    const dy = Math.max(r.y - y, 0, y - (r.y + r.h));
+    const dx = Math.max(r.x - x, 0, x - (r.x + r.w));
+    if (dy < bestY || (dy === bestY && dx < bestX)) { best = id; bestY = dy; bestX = dx; }
+  }
+  return best;
+}
+
+/** Offset of the insertion bar from the row box edge so that it sits exactly in the middle of the space between two neighbours. */
+export const dropBarOffset = (boxGap: number, thickness = 4) => -(boxGap + thickness) / 2;

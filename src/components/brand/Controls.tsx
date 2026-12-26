@@ -9,7 +9,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { availableWeights, fontMeta } from '@/lib/brand/fontData';
 import { fontStyle, useFontRevision } from '@/lib/brand/fonts';
 import { needsJoined } from '@/lib/brand/script';
-import { LIMITS, sameSpec, type Issue, type Line, type LogoSpec, type LogoType } from '@/lib/brand/spec';
+import { DECORS, LIMITS, sameSpec, type Issue, type Line, type LogoSpec, type LogoType } from '@/lib/brand/spec';
 import { PRESETS, applyPreset, swatchesOf } from '@/lib/brand/design';
 import type { Tone } from '@/lib/brand/palette';
 import { ColorField } from './ColorField';
@@ -61,8 +61,8 @@ function DemoTile({ id, s, on, tone, accent, onPress }: { id: string; s: LogoSpe
   return (
     <Pressable testID={`preset-${id}`} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={t(`br.preset.${id}`)} onPress={onPress}
       className={`rounded-2xl border overflow-hidden active:opacity-80 ${on ? 'border-primary' : 'border-line'}`} style={{ flexBasis: '47%', flexGrow: 1, minWidth: 136, borderWidth: on ? 2 : 1 }}>
-      <View style={{ backgroundColor: bg, height: 84, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 }}>
-        <LogoView spec={{ ...s, top: { ...s.top, on: false }, bottom: { ...s.bottom, on: false } }} mode={tone ? (tone.dark ? 'dark' : 'light') : dark ? 'dark' : 'light'} accent={accent} bg={bg} fg={tone ? tone.fg : colors.fg} maxW={128} maxH={52} />
+      <View style={{ backgroundColor: bg, height: 108, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 }}>
+        <LogoView spec={{ ...s, top: { ...s.top, on: false }, bottom: { ...s.bottom, on: false } }} mode={tone ? (tone.dark ? 'dark' : 'light') : dark ? 'dark' : 'light'} accent={accent} bg={bg} fg={tone ? tone.fg : colors.fg} maxW={132} maxH={86} />
       </View>
       <View className="flex-row items-center gap-1.5 px-2.5 bg-surface" style={{ height: 30 }}>
         <Txt className="text-[11px] font-bold flex-1" numberOfLines={1}>{t(`br.preset.${id}`)}</Txt>
@@ -213,7 +213,7 @@ export function Controls(props: Props) {
           <SwitchRow testID="sw-italic" label={t('br.italic')} hint={hasItalic ? undefined : t('br.italicSynthetic')} value={spec.italic} onChange={(v) => set({ italic: v })} />
           <Advanced id="type">
             <Label>{t('br.decor')}</Label>
-            <Chips small value={spec.decor} testID="brand-decor" onChange={(v) => set({ decor: v })} options={(['none', 'underline', 'badge'] as const).map((k) => ({ key: k, label: t(`br.decorOpt.${k}`) }))} />
+            <Chips small value={spec.decor} testID="brand-decor" onChange={(v) => set({ decor: v })} options={DECORS.map((k) => ({ key: k, label: t(`br.decorOpt.${k}`) }))} />
             <SwitchRow testID="sw-shadow" label={t('br.shadow')} value={spec.shadow.on} onChange={(v) => up((s) => ({ ...s, shadow: { ...s.shadow, on: v } }), 'shadow-on')} />
             {spec.shadow.on ? (
               <View className="mb-2">

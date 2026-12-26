@@ -1,6 +1,7 @@
 import { fixContrast, mix, readable, ratio } from './color';
 import { fontFor, snapWeight, FALLBACK_STACK } from './fontData';
 import { iconPath } from './icons';
+import { frameBlock, frameGlyph, isMark } from './marks';
 import { graphemes, needsJoined } from './script';
 import { applyCase, monoText, textDir, type Align, type Line, type LogoSpec } from './spec';
 
@@ -114,21 +115,34 @@ export function mainBlock(s: LogoSpec, m: Measure, ctx: Ctx): Block {
   const dir = textDir(s);
   const paint = mainPaint(s, ctx);
   if (s.type === 'image') return imageBlock(s, ctx);
+  // Marks take the icon's colour (already contrast-checked) or the wordmark's paint, never a colour of their own.
+  const ink: Paint = s.icon.color ? solid(s.autoContrast ? fixContrast(s.icon.color, ctx.bg, 3) : s.icon.color) : paint;
+  const framed = (b: Block) => (isMark(s.decor) ? frameBlock(b, s.decor, ink, s.size, dir === 'rtl') : b);
+  const glyph = s.decor === 'arch' || s.decor === 'tile' ? s.decor : null;
   if (s.type === 'monogram') {
-    const mono = monoBlock(s, m, ctx, paint, dir);
-    if (!s.mono.withName) return mono;
+    let mono = monoBlock(s, m, ctx, paint, dir);
+    if (glyph) mono = frameGlyph(mono, glyph, ink);
+    if (!s.mono.withName) return glyph ? mono : framed(mono);
     const name = mainText({ ...s, decor: 'none' }, m, ctx, paint, dir);
-    return hstack(dir === 'rtl' ? [{ b: name }, { b: mono }] : [{ b: mono }, { b: name }], s.size * 0.3);
+    const row = hstack(dir === 'rtl' ? [{ b: name }, { b: mono }] : [{ b: mono }, { b: name }], s.size * 0.3);
+    return glyph ? row : framed(row);
   }
   const text = mainText(s, m, ctx, paint, dir);
   if (s.type === 'iconText') {
-    const icon = iconBlock(s, paint, s.size * (s.icon.scale / 100));
+    let icon = iconBlock(s, paint, s.size * (s.icon.scale / 100));
+    if (glyph) icon = frameGlyph(icon, glyph, ink);
     const first = s.icon.pos === 'start' || s.icon.pos === 'top';
-    if (s.icon.pos === 'top' || s.icon.pos === 'bottom') return vstack(first ? [icon, text] : [text, icon], s.icon.gap);
+    const stacked = s.icon.pos === 'top' || s.icon.pos === 'bottom';
     const iconLeft = (s.icon.pos === 'start') === (dir === 'ltr');
-    return hstack(iconLeft ? [{ b: icon }, { b: text }] : [{ b: text }, { b: icon }], s.icon.gap);
+    let parts = stacked ? (first ? [icon, text] : [text, icon]) : iconLeft ? [icon, text] : [text, icon];
+    if (s.decor === 'divider') { // between the glyph and the name, not before the lockup
+      const t = Math.max(1.5, s.size * 0.06), w = stacked ? s.size * 1.4 : t, h = stacked ? t : Math.max(icon.h, text.h);
+      parts = [parts[0], { w, h, nodes: [{ k: 'rect', x: 0, y: 0, w, h, r: t / 2, fill: ink }] }, parts[1]];
+    }
+    const lockup = stacked ? vstack(parts, s.icon.gap) : hstack(parts.map((b) => ({ b })), s.icon.gap);
+    return glyph || s.decor === 'divider' ? lockup : framed(lockup);
   }
-  return text;
+  return framed(text);
 }
 
 function lineBlock(s: LogoSpec, l: Line, m: Measure, ctx: Ctx, dir: 'ltr' | 'rtl'): Block {

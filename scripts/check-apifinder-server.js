@@ -10,7 +10,7 @@ const { Readable, Writable } = require('node:stream');
 const { createBackend } = require('../server');
 const { hashPassword } = require('../server/admins');
 const finderLib = require('../server/apifinder');
-const { createFinder, fromPollinations, fromKeyless, fromOpenRouter, fromHuggingFace, fromHorde, evaluate, checkPicture } = finderLib;
+const { createFinder, fromCloudflare, fromPollinations, fromKeyless, fromOpenRouter, fromHuggingFace, fromHorde, evaluate, checkPicture } = finderLib;
 const { freshDb, closeShared } = require('./test-db');
 
 const SUPER = { email: 'boss@finder.test', password: 'Platform-Secret-123' };
@@ -57,11 +57,27 @@ const HORDE = [
   { name: 'AbsoluteReality', count: 4, eta: 15, type: 'image' }, { name: 'Anything v5', count: 4, eta: 9, type: 'image' }, { name: 'Lonely', count: 1, eta: 3, type: 'image' },
 ];
 const KEYLESS = ['sana'];
+const CF_MD = `# Pricing
+## Image model pricing
+
+| Model | Price in Tokens | Price in Neurons |
+| --- | --- | --- |
+| @cf/black-forest-labs/flux-1-schnell | $x | 4.80 neurons per 512x512 tile <br> 9.60 neurons per step |
+| @cf/leonardo/lucid-origin | $x | 636.00 neurons per 512x512 tile <br> 12.00 neurons per step |
+| @cf/black-forest-labs/flux-2-dev | $x | 18.75 neurons per input 512x512 tile, per step <br> 37.50 neurons per output 512x512 tile, per step |
+| @cf/black-forest-labs/flux-2-klein-4b | $x | 104.20 neurons per first MP (1024x1024) <br> 104.20 neurons per subsequent MP <br> 21.48 neurons per input image MP |
+
+## Audio model pricing
+| @cf/black-forest-labs/flux-9-audio | $x | 1.00 neurons per first MP |
+`;
+const CF_KEY = { key: `${'a'.repeat(32)}:cf-token-0123456789abcdefgh`, base: '' };
 
 /** Programmable network: every URL pattern answers with JSON, bytes or a status. `calls` records everything. */
 function fakeNet(overrides = {}) {
   const calls = [];
   const routes = {
+    cfDocs: () => ({ ok: true, status: 200, text: async () => CF_MD }),
+    cfRun: () => ({ ok: true, status: 200, json: async () => ({ result: { image: picture(480, 352, calls.length).toString('base64') } }) }),
     models: () => json(POLL), keyless: () => json(KEYLESS), openrouter: () => json(OPENROUTER),
     hf: url => json(/image-to-image/.test(url) ? HF_I2I : HF_T2I), horde: () => json(HORDE),
     gen: (url, body) => (body?.image ? bytes(picture(512, 384, 99)) : bytes(picture())), edits: null, keylessPic: () => bytes(picture(512, 384, 3)), ...overrides,
@@ -70,10 +86,12 @@ function fakeNet(overrides = {}) {
   const bytes = buf => ({ ok: true, status: 200, json: async () => ({ data: [{ b64_json: buf.toString('base64') }] }), arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length) });
   const status = code => ({ ok: false, status: code, json: async () => ({}), arrayBuffer: async () => new ArrayBuffer(0) });
   const fetch = async (url, options = {}) => {
-    const body = options.body ? JSON.parse(options.body) : null;
+    const body = typeof options.body === 'string' ? JSON.parse(options.body) : options.body || null;
     calls.push({ url, body, auth: (options.headers || {}).Authorization });
     let handler;
-    if (/gen\.pollinations\.ai\/image\/models/.test(url)) handler = routes.models;
+    if (/developers\.cloudflare\.com/.test(url)) handler = routes.cfDocs;
+    else if (/api\.cloudflare\.com/.test(url)) handler = routes.cfRun;
+    else if (/gen\.pollinations\.ai\/image\/models/.test(url)) handler = routes.models;
     else if (/image\.pollinations\.ai\/models/.test(url)) handler = routes.keyless;
     else if (/openrouter\.ai/.test(url)) handler = routes.openrouter;
     else if (/huggingface\.co\/api\/models/.test(url)) handler = routes.hf;
@@ -89,9 +107,9 @@ function fakeNet(overrides = {}) {
 }
 
 const FAKE_KEY = { key: 'test-pollinations-key-0001', base: 'https://gen.pollinations.ai/v1' };
-async function finderFor(net, { key = FAKE_KEY, env = {}, clock } = {}) {
+async function finderFor(net, { key = FAKE_KEY, cfKey = null, env = {}, clock } = {}) {
   const db = await freshDb();
-  return { db, finder: createFinder({ db, env: { PGLITE_DIR: ':memory:', ...env }, fetch: net.fetch, ...(clock ? { clock } : {}), keyFor: async () => key }) };
+  return { db, finder: createFinder({ db, env: { PGLITE_DIR: ':memory:', ...env }, fetch: net.fetch, ...(clock ? { clock } : {}), keyFor: async (kind, provider) => (provider === 'cloudflare' ? cfKey : key) }) };
 }
 
 /* ======================================================================= discovery */
@@ -112,16 +130,19 @@ test('every source is normalised: only FREE image models are kept, paid and non-
   assert.equal(router.paid, 1);
 
   const hf = fromHuggingFace(HF_T2I, HF_I2I);
-  assert.deepEqual(hf.items.map(x => x.model).sort(), ['black-forest-labs/FLUX.1-Kontext-dev', 'black-forest-labs/FLUX.1-schnell']);
-  assert.equal(hf.items.find(x => /Kontext/.test(x.model)).i2i, true, 'edit-capable per the image-to-image list');
-  assert.equal(hf.items.some(x => /LoRA|plain-name|Game-Assets/i.test(x.model)), false, 'adapters and narrow fine-tunes are not candidates');
-  assert.equal(hf.items.find(x => /schnell/.test(x.model)).latencyHint, 2421);
+  assert.equal(hf.items.length, 0, 'free Hugging Face accounts get no inference credit: nothing is offered');
+  assert.equal(hf.paid, 5, 'its live models are counted as paid');
+
+  const cf = fromCloudflare(CF_MD);
+  assert.deepEqual(cf.items.map(x => [x.title, x.i2i, x.freeDaily]), [['flux-1-schnell', false, 173], ['flux-2-dev', true, 2], ['flux-2-klein-4b', true, 91]],
+    'FLUX rows of the image table only, with the number of pictures the daily allowance pays for');
+  assert.equal(poll.items[0].tier, 'credit'); // Pollinations is a small prepaid balance, not a renewing free tier
 
   const horde = fromHorde(HORDE);
   assert.deepEqual(horde.items.map(x => x.model).sort(), ['AbsoluteReality', 'Deliberate'], 'realistic, staffed, not NSFW / anime / single-worker models');
 
   for (const garbage of [null, undefined, 'x', 42, {}, [null, 1, 'a'], { data: 'no' }]) {
-    for (const fn of [fromPollinations, fromKeyless, fromOpenRouter, fromHuggingFace, fromHorde]) assert.ok(Array.isArray(fn(garbage, garbage).items), 'garbage in, empty list out, no throw');
+    for (const fn of [fromCloudflare, fromPollinations, fromKeyless, fromOpenRouter, fromHuggingFace, fromHorde]) assert.ok(Array.isArray(fn(garbage, garbage).items), 'garbage in, empty list out, no throw');
   }
 });
 
@@ -159,7 +180,7 @@ test('ranking: untested models that need a free key are not buried under unteste
   const klein = view.candidates.findIndex(c => /klein/.test(c.model) && c.source === 'pollinations');
   assert.ok(klein < firstHorde, 'a photo-capable Pollinations model outranks an untested volunteer-queue model');
   assert.equal(view.bestUsable, false, 'nothing callable has proven itself without a key');
-  assert.equal(view.suggested, 'pollinations:black-forest-labs/flux.2-klein-4b', 'the screen can say which key to get for the best photo editor');
+  assert.equal(view.suggested, 'cloudflare:@cf/black-forest-labs/flux-2-klein-4b', 'the screen suggests the photo editor whose free allowance renews every day');
 });
 
 test('picture checks reject what an engine can fake: empty, not an image, tiny, blank, or an "edit" that returned the input', () => {
@@ -174,13 +195,13 @@ test('picture checks reject what an engine can fake: empty, not an image, tiny, 
 });
 
 /* ======================================================================= scan: discover + prove */
-test('a scan finds candidates from all five sources, proves them with real generations and an edit, and ranks the best first', async () => {
+test('a scan finds candidates from all six sources, proves them with real generations and an edit, and ranks the best first', async () => {
   const net = fakeNet();
   const { finder } = await finderFor(net);
   const view = await finder.scan({});
-  assert.deepEqual(view.sources.map(s => [s.id, s.ok]), [['pollinations', true], ['keyless', true], ['openrouter', true], ['huggingface', true], ['horde', true]]);
-  assert.equal(view.totals.found, 4 + 1 + 1 + 2 + 2);
-  const klein = view.candidates.find(x => /klein/.test(x.model));
+  assert.deepEqual(view.sources.map(s => [s.id, s.ok]), [['cloudflare', true], ['pollinations', true], ['keyless', true], ['openrouter', true], ['huggingface', true], ['horde', true]]);
+  assert.equal(view.totals.found, 3 + 4 + 1 + 1 + 2);
+  const klein = view.candidates.find(x => x.source === 'pollinations' && /klein/.test(x.model));
   assert.equal(klein.status, 'verified'); assert.equal(klein.i2iProven, true, 'the edit really happened and returned a different picture');
   assert.ok(klein.latencyMs >= 0 && klein.editMs >= 0);
   const edit = net.calls.find(c => /images\/edits/.test(c.url) && /klein/.test(c.body.model));
@@ -362,6 +383,43 @@ test('the image generator tries the proven models first, then its built-in list;
   assert.equal((await chainOf(proven)).model, 'black-forest-labs/flux.2-klein-4b', 'the proven model comes first');
   assert.equal((await chainOf({ chain: async () => { throw new Error('boom'); } })).model, 'tongyi-mai/z-image-turbo', 'a finder failure falls back to the built-in list');
   assert.equal((await chainOf({ chain: async () => [] })).model, 'tongyi-mai/z-image-turbo');
+});
+
+/* ======================================================================= Cloudflare: the daily free allowance */
+test('Cloudflare: proven with a real multipart edit, rare-allowance models are left alone, re-tested once a day, first in the chain', async () => {
+  let t = 1_700_000_000_000;
+  const net = fakeNet();
+  const { finder } = await finderFor(net, { key: null, cfKey: CF_KEY, clock: () => t });
+  const view = await finder.scan({});
+  const klein = view.candidates.find(x => x.id === 'cloudflare:@cf/black-forest-labs/flux-2-klein-4b');
+  assert.equal(klein.status, 'verified'); assert.equal(klein.i2iProven, true); assert.equal(klein.freeDaily, 91);
+  assert.equal(view.best, klein.id);
+  const runs = () => net.calls.filter(c => /api\.cloudflare\.com/.test(c.url));
+  assert.equal(runs().some(c => /flux-2-dev/.test(c.url)), false, 'a model good for 2 pictures a day is not tested automatically');
+  const edit = runs().find(c => /klein/.test(c.url) && c.body.get('input_image_0'));
+  assert.ok(edit, 'the photo travels as multipart input_image_0');
+  assert.equal(edit.url, `https://api.cloudflare.com/client/v4/accounts/${'a'.repeat(32)}/ai/run/@cf/black-forest-labs/flux-2-klein-4b`);
+  assert.ok(!JSON.stringify(view).includes('cf-token'), 'the token never appears in the answer');
+  const before = runs().length;
+  t += 7 * 3600000; await finder.scan({});
+  assert.equal(runs().length, before, 'a working daily-allowance model is not re-tested after 6 hours');
+  t += 20 * 3600000; await finder.scan({});
+  assert.ok(runs().length > before, 'but it is after a day');
+  await finder.setSettings({ autopilot: true });
+  assert.deepEqual((await finder.chain(true)).map(x => [x.engine, x.model]), [['cloudflare', '@cf/black-forest-labs/flux-2-klein-4b']]);
+});
+
+test('Cloudflare in the image generator: a stored key puts it first for a photo, and the token only goes to Cloudflare', async () => {
+  const { createImageGen } = require('../server/imagegen');
+  const db = await freshDb();
+  const content = { snapshot: async () => ({ collections: { tools: [{ id: 't', title: { fr: 'x' } }], models: [] }, docs: { settings: {} } }) };
+  const gen = createImageGen(db, { env: { CLOUDFLARE_AI_TOKEN: 'cf-token-0123456789abcdefgh', CLOUDFLARE_ACCOUNT_ID: 'b'.repeat(32), POLLINATIONS_API_KEY: 'test-pollinations-key-0001' }, content, platform: null });
+  const preview = await gen.previewPrompt({ toolId: 't', source: 'photo' });
+  assert.equal(preview.model.engine, 'cloudflare');
+  assert.equal(preview.model.model, '@cf/black-forest-labs/flux-2-klein-4b');
+  const status = await gen.status();
+  assert.equal(status.engines.cloudflare.configured, true);
+  assert.equal(status.chainI2I[0], '@cf/black-forest-labs/flux-2-klein-4b');
 });
 
 /* ======================================================================= the super-admin routes */

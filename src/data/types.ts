@@ -158,8 +158,8 @@ export interface AiModel {
   isDefault: boolean;
   order: number;
   visible: boolean;
-  /** Image engine this model runs on: 'pollinations' (free default) or 'openai' (any OpenAI-compatible images API). Empty = automatic. */
-  engine?: 'pollinations' | 'openai' | '';
+  /** Image engine this model runs on: 'pollinations' (default), 'cloudflare' (daily free allowance) or 'openai' (any OpenAI-compatible images API). Empty = automatic. */
+  engine?: 'pollinations' | 'cloudflare' | 'openai' | '';
   /** Optional endpoint for the 'openai' engine. */
   baseUrl?: string;
 }

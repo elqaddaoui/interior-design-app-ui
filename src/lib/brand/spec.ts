@@ -9,7 +9,8 @@ export type CaseMode = 'none' | 'upper' | 'lower' | 'title';
 export type Side = 'top' | 'bottom' | 'left' | 'right';
 export type Align = 'start' | 'center' | 'end';
 export type IconPos = 'start' | 'end' | 'top' | 'bottom';
-export type Decor = 'none' | 'underline' | 'badge';
+export type Decor = 'none' | 'underline' | 'badge' | 'arch' | 'roof' | 'tile' | 'corners' | 'rules' | 'divider' | 'dot' | 'horizon';
+export const DECORS: readonly Decor[] = ['none', 'underline', 'badge', 'arch', 'roof', 'tile', 'corners', 'rules', 'divider', 'dot', 'horizon'];
 export type HeaderAlign = 'left' | 'center' | 'right';
 export interface Fill { mode: 'solid' | 'gradient'; /** '' = follows the page (automatic) */ color: string; color2: string; angle: number }
 export interface Line { on: boolean; text: string; side: Side; align: Align; gap: number; size: number; font: string; weight: number; tracking: number; case: CaseMode; italic: boolean; color: string }
@@ -82,7 +83,7 @@ export function cleanSpec(input: unknown, name?: string): LogoSpec {
     fill: { mode: pick(f.mode, ['solid', 'gradient'] as const, 'solid'), color: color(f.color, ''), color2: color(f.color2, d.fill.color2) || d.fill.color2, angle: clamp(f.angle, [0, 360], d.fill.angle) },
     shadow: { on: bool(sh.on, false), color: color(sh.color, d.shadow.color) || d.shadow.color, opacity: clamp(sh.opacity, [0, 1], d.shadow.opacity), blur: clamp(sh.blur, LIMITS.blur, d.shadow.blur), x: clamp(sh.x, [-24, 24], 0), y: clamp(sh.y, [-24, 24], d.shadow.y) },
     outline: { on: bool(ol.on, false), color: color(ol.color, d.outline.color) || d.outline.color, width: clamp(ol.width, LIMITS.outline, d.outline.width) },
-    decor: pick(o.decor, ['none', 'underline', 'badge'] as const, d.decor),
+    decor: pick(o.decor, DECORS, d.decor),
     icon: { name: typeof ic.name === 'string' && ICON_NAMES.has(ic.name) ? ic.name : d.icon.name, pos: pick(ic.pos, ['start', 'end', 'top', 'bottom'] as const, 'start'), scale: clamp(ic.scale, LIMITS.iconScale, d.icon.scale), color: color(ic.color, ''), gap: clamp(ic.gap, LIMITS.gap, d.icon.gap) },
     mono: { text: str(mo.text, 3), shape: pick(mo.shape, ['circle', 'squircle', 'square', 'none'] as const, 'squircle'), bg: color(mo.bg, ''), fg: color(mo.fg, ''), scale: clamp(mo.scale, [100, 260], d.mono.scale), withName: bool(mo.withName, false) },
     image: { light: str(im.light, 3_500_000), dark: str(im.dark, 3_500_000), height: clamp(im.height, LIMITS.imageH, d.image.height), ratio: clamp(im.ratio, [0.1, 12], 1), darkRatio: clamp(im.darkRatio, [0.1, 12], 1) },
