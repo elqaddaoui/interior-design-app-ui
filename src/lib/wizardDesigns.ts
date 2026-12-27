@@ -4,8 +4,15 @@ import type { Draft, StepKey, WizardDesign } from '@/data/types';
  * The creation steps (/tool/[id]): which steps a client goes through and which design draws them (Admin > Creation steps).
  * Pure (no React): `scripts/check-wizard.ts` checks it. The designs are drawn by components/wizard/shell/.
  */
-export type WizardStep = 'photo' | StepKey;
+/** 'pick' is the step already done on arrival (the tool or the Explore picture): it is shown, never asked. */
+export type WizardStep = 'pick' | 'photo' | StepKey;
 export const WIZARD_DESIGNS: { id: WizardDesign; icon: string }[] = [
+  { id: 'map', icon: 'map-legend' },
+  { id: 'stamps', icon: 'stamper' },
+  { id: 'reveal', icon: 'image-filter-hdr' },
+  { id: 'build', icon: 'sofa' },
+  { id: 'coach', icon: 'robot-happy-outline' },
+  { id: 'gauge', icon: 'speedometer' },
   { id: 'journey', icon: 'map-marker-path' },
   { id: 'ring', icon: 'progress-check' },
   { id: 'ticket', icon: 'ticket-confirmation-outline' },
@@ -13,8 +20,16 @@ export const WIZARD_DESIGNS: { id: WizardDesign; icon: string }[] = [
   { id: 'quest', icon: 'trophy-outline' },
   { id: 'classic', icon: 'view-sequential-outline' },
 ];
-export const DEFAULT_WIZARD_DESIGN: WizardDesign = 'journey';
-export const wizardDesignOf = (v: unknown): WizardDesign => WIZARD_DESIGNS.find((d) => d.id === v)?.id ?? DEFAULT_WIZARD_DESIGN;
+export const DEFAULT_WIZARD_DESIGN: WizardDesign = 'map';
+/** The designs the admin kept (Admin > Creation steps can delete and restore them). Never empty. */
+export function keptDesigns(hidden?: readonly string[]) {
+  const kept = WIZARD_DESIGNS.filter((d) => !hidden?.includes(d.id));
+  return kept.length ? kept : WIZARD_DESIGNS;
+}
+export function wizardDesignOf(v: unknown, hidden?: readonly string[]): WizardDesign {
+  const kept = keptDesigns(hidden);
+  return (kept.find((d) => d.id === v) ?? kept.find((d) => d.id === DEFAULT_WIZARD_DESIGN) ?? kept[0]).id;
+}
 
 const ORDER: StepKey[] = ['room', 'style', 'mode'];
 

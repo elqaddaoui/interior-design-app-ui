@@ -1,7 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
-import { Image } from 'expo-image';
-import { useStore } from '@/store/useStore';
 import { useT } from '@/i18n';
 import { Icon } from '@/components/ui/Icon';
 import { Input } from '@/components/ui/Field';
@@ -16,12 +14,11 @@ const START = ['#C8A27A', '#2F4F4F', '#F3EDE2', '#B5523B', '#1E3A5F'];
 
 /**
  * Optional personalisation shown on the last step: the client's own words, an exact colour palette (overrides the preset
- * palette) and the Explore picture used as a style reference. Everything feeds the same request as the other choices.
+ * palette). Everything feeds the same request as the other choices.
  * `showPrompt` is false in text mode, where the description already sits on the first step.
  */
 export function StepCustom({ draft, onChange, showPrompt = true }: { draft: Draft; onChange: (p: Partial<Draft>) => void; showPrompt?: boolean }) {
   const { t } = useT();
-  const inspiration = useStore((s) => s.inspirations.find((x) => x.id === draft.inspirationId));
   const [list, setList] = useState<string[]>(draft.colors ?? []);
   const [sel, setSel] = useState(0);
   // The draft only ever receives complete #RRGGBB values; half-typed ones stay local.
@@ -32,19 +29,6 @@ export function StepCustom({ draft, onChange, showPrompt = true }: { draft: Draf
   const cur = Math.min(sel, Math.max(0, list.length - 1));
   return (
     <View testID="step-custom" className="mt-8">
-      {inspiration ? (
-        <View className="mb-5">
-          <Txt className="text-[16px] font-bold mb-2">{t('wizard.inspiration')}</Txt>
-          <View className="flex-row items-center gap-3 bg-surface2 rounded-xl p-2.5">
-            <Image source={{ uri: inspiration.image }} style={{ width: 64, height: 64, borderRadius: 10 }} contentFit="cover" />
-            <Txt className="flex-1 text-[12.5px] text-muted leading-4">{t('wizard.inspirationNote')}</Txt>
-            <Pressable testID="inspiration-remove" accessibilityLabel={t('wizard.inspirationRemove')} onPress={() => onChange({ inspirationId: undefined })} className="w-8 h-8 rounded-full bg-surface items-center justify-center active:opacity-70">
-              <Icon name="close" size={18} />
-            </Pressable>
-          </View>
-        </View>
-      ) : null}
-
       <Txt className="text-[16px] font-bold mb-1">{t('wizard.customColors')}</Txt>
       <Txt className="text-muted text-[12.5px] mb-3">{t('wizard.customColorsNote')}</Txt>
       <View className="flex-row flex-wrap items-center gap-2.5">

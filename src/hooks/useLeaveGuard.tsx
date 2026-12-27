@@ -29,6 +29,8 @@ const exitAware = (href: unknown, action: () => void) => {
 const guards = new Map<symbol, Guard>();
 const dialog = create<{ pending: (() => void) | null; resolving: boolean }>(() => ({ pending: null, resolving: false }));
 let bypass = false;
+/** Destination given to the guards' `allow` for a plain Back (header arrow, hardware or gesture). */
+export const BACK = '@back';
 /** All app navigation goes through the same guard, including non-route actions (logout). */
 export function requestLeave(action: () => void, destination?: string) {
   if (bypass || !guards.size || [...guards.values()].every(guard => guard.allow?.(destination))) {
@@ -84,7 +86,7 @@ export const router = {
     if (dialog.getState().pending) { dialog.setState({ pending: null }); return; }
     const overlay = topCheckpoint();
     if (overlay && overlay.priority > 0) { overlay.action(); return; }
-    requestLeave(() => { if (expoRouter.canGoBack()) expoRouter.back(); else backWithoutHistory(); });
+    requestLeave(() => { if (expoRouter.canGoBack()) expoRouter.back(); else backWithoutHistory(); }, BACK);
   },
   dismiss: (...args: Parameters<typeof expoRouter.dismiss>) => requestLeave(() => navigate(() => expoRouter.dismiss(...args))),
   dismissAll: () => requestLeave(() => navigate(() => expoRouter.dismissAll())),
@@ -113,8 +115,10 @@ export function useLeaveGuard(dirty: boolean, save: Guard['save'], discard: Guar
     } });
     return () => { guards.delete(id); };
   }, [dirty, focused]);
-  usePreventRemove(dirty && focused && !resolving && Platform.OS !== 'web', ({ data }) => {
-    const destination = ['REPLACE', 'PUSH', 'NAVIGATE'].includes(data.action.type) ? nativeDestination : undefined;
+  // A screen whose Back stays inside its own flow is popped natively (gesture included), without asking.
+  const backFree = allow?.(BACK) === true;
+  usePreventRemove(dirty && focused && !resolving && !backFree && Platform.OS !== 'web', ({ data }) => {
+    const destination = ['REPLACE', 'PUSH', 'NAVIGATE'].includes(data.action.type) ? nativeDestination : ['GO_BACK', 'POP'].includes(data.action.type) ? BACK : undefined;
     nativeDestination = undefined;
     requestLeave(() => {
       // Native remove guards must observe the released state before replay.
@@ -173,6 +177,34 @@ export function useBackCheckpoint(active: boolean, onBack: () => void, priority 
       }
     };
   }, [active, focused, priority]);
+}
+
+/** Web, multi-page flows: the browser's Back and Forward move freely between the flow's pages (no synthetic history entry,
+ * so Forward is never lost). Only a move that would leave the flow is undone and confirmed first.
+ */
+let flowGuard: ((path: string) => boolean) | null = null;
+let restored: (() => void) | null = null;
+function handleFlowPop(event: PopStateEvent) {
+  if (restored) { event.stopImmediatePropagation(); const then = restored; restored = null; then(); return; }
+  // An open overlay owns this Back (it closes first).
+  if (!flowGuard || checkpointMarker || bypass || flowGuard(currentPath())) return;
+  event.stopImmediatePropagation();
+  restored = () => requestLeave(() => window.history.back());
+  window.history.go(1);
+}
+// Registered at import time, before the router's own listener: otherwise the router unmounts the page (and its guard) first.
+if (Platform.OS === 'web' && typeof window !== 'undefined') window.addEventListener('popstate', handleFlowPop, true);
+
+export function useFlowHistoryGuard(active: boolean, inFlow: (path: string) => boolean) {
+  const latest = useRef(inFlow);
+  useLayoutEffect(() => { latest.current = inFlow; });
+  const focused = useIsFocused();
+  useEffect(() => {
+    if (!active || !focused || Platform.OS !== 'web') return;
+    const mine = (path: string) => latest.current(path);
+    flowGuard = mine;
+    return () => { if (flowGuard === mine) flowGuard = null; };
+  }, [active, focused]);
 }
 
 export function UnsavedChangesHost() {

@@ -1,63 +1,21 @@
-/** The 5 step designs (+ classic). One header per design, all fed by the same facts, used by /tool/[id] and by the admin preview. */
+/** The step designs (+ classic). One header per design, all fed by the same facts, used by /tool/[id] and by the admin preview. */
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import Animated, { Easing, FadeInDown, FadeInUp, ZoomIn, useAnimatedProps, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, FadeInUp, ZoomIn, useAnimatedProps, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Circle } from 'react-native-svg';
 import { Icon } from '@/components/ui/Icon';
 import { StepHeader } from '@/components/ui/StepHeader';
 import { Txt } from '@/components/ui/Txt';
 import { useT } from '@/i18n';
 import { useTheme } from '@/theme/ThemeProvider';
-import { pointsOf, progressOf, type WizardStep } from '@/lib/wizardDesigns';
-import type { WizardDesign } from '@/data/types';
+import { pointsOf, progressOf } from '@/lib/wizardDesigns';
 import { Burst, CountUp, Fill, Pulse } from './fx';
+import { STEP_ICON, TopBar, enter, useLeft, type WizardHeaderProps } from './shared';
+import { BuildRoom, Coach, Gauge, LevelMap, Reveal, Stamps } from './designs2';
 
-export interface Slot { key: WizardStep; value?: string; image?: string; done: boolean }
-export interface WizardHeaderProps {
-  design: WizardDesign;
-  title: string;
-  steps: WizardStep[];
-  index: number;
-  valid: boolean;
-  live: boolean;
-  /** What the client has chosen so far, one per step. */
-  slots: Slot[];
-  /** Background picture of the Story design: the client's photo, the Explore picture or the tool's own. */
-  cover?: string;
-  /** The first design is still free for this visitor. */
-  free?: boolean;
-  onBack?: () => void;
-  onClose: () => void;
-}
-
-export const STEP_ICON: Record<WizardStep, string> = { photo: 'camera-outline', room: 'sofa-outline', style: 'palette-swatch-outline', mode: 'auto-fix' };
-
-/** How many steps are still to do after the current choice, in words. */
-export function useLeft(index: number, total: number, valid: boolean) {
-  const { t } = useT();
-  const n = total - index - (valid ? 1 : 0);
-  return n <= 0 ? t('wz.ready') : n === 1 ? t('wz.left_one') : n === 2 ? t('wz.left_two') : t('wz.left_many', { n });
-}
-
-function RoundButton({ testID, icon, onPress, flip, light }: { testID: string; icon: string; onPress: () => void; flip?: boolean; light?: boolean }) {
-  return (
-    <Pressable testID={testID} accessibilityRole="button" onPress={onPress} hitSlop={10} className={`w-10 h-10 rounded-full items-center justify-center active:opacity-70 ${light ? 'bg-black/45' : 'bg-surface2'}`}>
-      <Icon name={icon} size={flip ? 26 : 22} flip={flip} color={light ? '#fff' : undefined} />
-    </Pressable>
-  );
-}
-function TopBar({ title, onBack, onClose, light }: { title: string; onBack?: () => void; onClose: () => void; light?: boolean }) {
-  return (
-    <View className="flex-row items-center justify-between h-11">
-      <View className="w-11">{onBack ? <RoundButton testID="step-back" icon="chevron-left" flip onPress={onBack} light={light} /> : null}</View>
-      <Txt className={`text-[17px] font-extrabold flex-1 text-center ${light ? 'text-white' : ''}`} numberOfLines={1}>{title}</Txt>
-      <View className="w-11 items-end"><RoundButton testID="step-close" icon="close" onPress={onClose} light={light} /></View>
-    </View>
-  );
-}
-const enter = (live: boolean, delay = 0) => (live ? FadeInDown.delay(delay).duration(320) : undefined);
+export type { Slot } from './shared';
 
 /** 1. Journey: numbered stops joined by a line that fills; finished stops get a check. */
 function Journey(p: WizardHeaderProps & { shot: number }) {
@@ -250,7 +208,8 @@ export function WizardHeader(p: WizardHeaderProps) {
   const total = p.steps.length;
   const to = progressOf(p.index, total, p.valid);
   // A new screen starts from where the previous step ended, so the progress is seen moving forward.
-  const [from] = useState(() => progressOf(Math.max(0, p.index - 1), total, p.index > 0));
+  // The first page after the pick starts empty so the step already done is seen filling in.
+  const [from] = useState(() => (p.index <= 1 && !p.valid ? 0 : progressOf(Math.max(0, p.index - 1), total, p.index > 0)));
   // Confetti when the choice of this step is made (not when the screen opens with it already made).
   const [shot, setShot] = useState(0);
   const was = useRef({ valid: p.valid, index: p.index });
@@ -261,6 +220,6 @@ export function WizardHeader(p: WizardHeaderProps) {
 
   if (p.design === 'classic') return <StepHeader title={p.title} step={p.index + 1} total={total} onBack={p.onBack} onClose={p.onClose} />;
   const all = { ...p, shot, from, to };
-  const View_ = { journey: Journey, ring: Ring, ticket: Ticket, story: Story, quest: Quest }[p.design];
+  const View_ = { journey: Journey, ring: Ring, ticket: Ticket, story: Story, quest: Quest, map: LevelMap, stamps: Stamps, reveal: Reveal, build: BuildRoom, coach: Coach, gauge: Gauge }[p.design];
   return <View testID={`wizard-design-${p.design}`}><View_ key={p.index} {...all} /></View>;
 }

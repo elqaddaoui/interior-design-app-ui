@@ -24,7 +24,8 @@ import { needsPro } from '@/lib/credits';
 export default function Lead() {
   const { t } = useT();
   const me = useUserSession(s => s.user);
-  useWizardGuard();
+  // The name form is still part of the flow: Back returns to the last step without asking.
+  useWizardGuard(1);
   const w = useWizard();
   const [name, setName] = useViewState('name', me?.name ?? '');
   const [phone, setPhone] = useViewState('phone', me?.whatsapp ?? '');

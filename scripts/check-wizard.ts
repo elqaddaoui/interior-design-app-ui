@@ -1,5 +1,5 @@
 /** `npm run check:wizard`: the step list (Explore skips what it already decided), progress numbers and the design fallback. */
-import { DEFAULT_WIZARD_DESIGN, WIZARD_DESIGNS, pointsOf, progressOf, wizardDesignOf, wizardSteps } from '../src/lib/wizardDesigns';
+import { DEFAULT_WIZARD_DESIGN, WIZARD_DESIGNS, keptDesigns, pointsOf, progressOf, wizardDesignOf, wizardSteps } from '../src/lib/wizardDesigns';
 import { wizardTexts } from '../src/i18n/locales/wizardx';
 
 const eq = (a: unknown, b: unknown, m: string) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${m}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`); };
@@ -17,7 +17,11 @@ eq([pointsOf(1, 2, false), pointsOf(1, 2, true), pointsOf(1, 3, false)], [50, 10
 eq(wizardDesignOf(undefined), DEFAULT_WIZARD_DESIGN, 'default design');
 eq(wizardDesignOf('nope'), DEFAULT_WIZARD_DESIGN, 'unknown design');
 eq(wizardDesignOf('classic'), 'classic', 'classic stays available');
-eq(WIZARD_DESIGNS.filter((d) => d.id !== 'classic').length, 5, 'five new designs');
+eq(WIZARD_DESIGNS.filter((d) => d.id !== 'classic').length, 11, 'eleven animated designs');
+eq(wizardDesignOf('ring', ['ring']), DEFAULT_WIZARD_DESIGN, 'a deleted design is not used');
+eq(wizardDesignOf(undefined, [DEFAULT_WIZARD_DESIGN]), WIZARD_DESIGNS[1].id, 'default deleted: the first kept one');
+eq(keptDesigns(['map']).length, WIZARD_DESIGNS.length - 1, 'deleted leaves the list');
+eq(keptDesigns(WIZARD_DESIGNS.map((d) => d.id)).length, WIZARD_DESIGNS.length, 'never empty');
 for (const lang of ['fr', 'ar', 'dar'] as const) {
   const T = wizardTexts[lang] as Record<string, string>;
   eq(Object.keys(T).length, Object.keys(wizardTexts.fr).length, `${lang} text count`);
