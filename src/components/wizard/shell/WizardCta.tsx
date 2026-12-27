@@ -27,7 +27,7 @@ export function WizardCta({ design, live, title, onPress, disabled, loading, las
         <Button testID={testID} title={title} icon={design !== 'classic' && last ? 'creation' : undefined} onPress={onPress} disabled={disabled} loading={loading} full size="lg" />
         {countdown ? (
           <View pointerEvents="none" testID="wizard-auto" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, flexDirection: 'row' }}>
-            <Animated.View style={[{ height: '100%', backgroundColor: 'rgba(255,255,255,0.28)' }, filling]} />
+            <Animated.View style={[{ height: '100%', backgroundColor: 'rgba(0,0,0,0.16)' }, filling]} />
           </View>
         ) : null}
         {on ? <Animated.View pointerEvents="none" style={[{ position: 'absolute', top: 0, bottom: 0, left: 0, width: 46, backgroundColor: '#fff' }, sweep]} /> : null}

@@ -13,7 +13,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { pointsOf, progressOf } from '@/lib/wizardDesigns';
 import { Burst, CountUp, Fill, Pulse } from './fx';
 import { STEP_ICON, TopBar, enter, useLeft, type WizardHeaderProps } from './shared';
-import { BuildRoom, Coach, Gauge, LevelMap, Reveal, Stamps } from './designs2';
+import { BuildRoom, Coach, LevelMap, PaintRoller, Reveal, Stamps } from './designs2';
 
 export type { Slot } from './shared';
 
@@ -220,6 +220,6 @@ export function WizardHeader(p: WizardHeaderProps) {
 
   if (p.design === 'classic') return <StepHeader title={p.title} step={p.index + 1} total={total} onBack={p.onBack} onClose={p.onClose} />;
   const all = { ...p, shot, from, to };
-  const View_ = { journey: Journey, ring: Ring, ticket: Ticket, story: Story, quest: Quest, map: LevelMap, stamps: Stamps, reveal: Reveal, build: BuildRoom, coach: Coach, gauge: Gauge }[p.design];
+  const View_ = { journey: Journey, ring: Ring, ticket: Ticket, story: Story, quest: Quest, map: LevelMap, stamps: Stamps, reveal: Reveal, build: BuildRoom, coach: Coach, gauge: PaintRoller }[p.design];
   return <View testID={`wizard-design-${p.design}`}><View_ key={p.index} {...all} /></View>;
 }

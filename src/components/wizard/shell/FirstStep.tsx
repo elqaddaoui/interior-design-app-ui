@@ -67,17 +67,12 @@ export function FirstStepIntro({ image, name, label, steps, live, onDone }: { im
 export function FirstStepCard({ image, label, name, onChange, testID, live }: { image?: string; label: string; name: string; onChange?: () => void; testID: string; live: boolean }) {
   const { t } = useT();
   return (
-    <Animated.View testID={testID} entering={live ? FadeInDown.duration(300) : undefined} className="flex-row items-center gap-3 bg-soft rounded-2xl p-2.5 mb-4">
-      <View style={{ width: 52, height: 52 }}>
-        <View className="w-[52px] h-[52px] rounded-xl overflow-hidden bg-surface2 items-center justify-center">
-          {image ? <Image source={{ uri: image }} style={StyleSheet.absoluteFill} contentFit="cover" /> : <Icon name="creation" size={26} />}
-        </View>
-        <View className="absolute -bottom-1 -end-1 w-5 h-5 rounded-full bg-primary items-center justify-center"><Icon name="check" size={14} tone="onprimary" /></View>
+    <Animated.View testID={testID} entering={live ? FadeInDown.duration(300) : undefined} className="flex-row items-center gap-2.5 bg-soft rounded-full ps-1.5 pe-2 h-11 mb-3">
+      <View className="w-8 h-8 rounded-full overflow-hidden bg-surface2 items-center justify-center">
+        {image ? <Image source={{ uri: image }} style={StyleSheet.absoluteFill} contentFit="cover" /> : <Icon name="creation" size={18} />}
       </View>
-      <View className="flex-1">
-        <Txt className="text-[11.5px] font-extrabold text-muted" numberOfLines={1}>{`${t('wz.doneStep')} · ${label}`}</Txt>
-        <Txt className="text-[14px] font-black" numberOfLines={1}>{name}</Txt>
-      </View>
+      <Icon name="check-circle" size={18} tone="primary" />
+      <Txt className="flex-1 text-[12.5px] font-extrabold" numberOfLines={1} accessibilityLabel={`${t('wz.doneStep')} · ${label} · ${name}`}>{`${t('wz.doneStep')} · ${name}`}</Txt>
       {onChange ? (
         <Pressable testID="change-pick" accessibilityRole="button" onPress={onChange} hitSlop={8} className="flex-row items-center gap-1 rounded-full bg-surface px-3 h-8 active:opacity-70">
           <Icon name="swap-horizontal" size={16} /><Txt className="text-[12px] font-extrabold">{t('wz.change')}</Txt>

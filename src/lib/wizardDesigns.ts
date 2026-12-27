@@ -9,10 +9,10 @@ export type WizardStep = 'pick' | 'photo' | StepKey;
 export const WIZARD_DESIGNS: { id: WizardDesign; icon: string }[] = [
   { id: 'map', icon: 'map-legend' },
   { id: 'stamps', icon: 'stamper' },
-  { id: 'reveal', icon: 'image-filter-hdr' },
+  { id: 'reveal', icon: 'compare-horizontal' },
   { id: 'build', icon: 'sofa' },
   { id: 'coach', icon: 'robot-happy-outline' },
-  { id: 'gauge', icon: 'speedometer' },
+  { id: 'gauge', icon: 'format-paint' },
   { id: 'journey', icon: 'map-marker-path' },
   { id: 'ring', icon: 'progress-check' },
   { id: 'ticket', icon: 'ticket-confirmation-outline' },

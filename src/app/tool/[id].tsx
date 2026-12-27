@@ -26,6 +26,8 @@ import { useLowEnd } from '@/lib/toolCardPerf';
 
 /** Time the chosen card is admired before the next step opens by itself. */
 const AUTO_MS = 1200;
+/** Longer after a photo, so a wrong one can be removed in time. */
+const PHOTO_MS = 2500;
 
 export default function ToolWizard() {
   const { id, step } = useLocalSearchParams<{ id: string; step?: string }>();
@@ -56,6 +58,7 @@ export default function ToolWizard() {
   // Earlier steps stay mounted under this one: only the visible screen animates.
   const [focused, setFocused] = useState(true);
   const [armed, setArmed] = useState(0);
+  const [wait, setWait] = useState(AUTO_MS);
   useFocusEffect(useCallback(() => { setFocused(true); return () => { setFocused(false); setArmed(0); }; }, []));
   const live = focused && !reduced && !lowEnd;
   const room = useStore((s) => s.roomTypes.find((x) => x.id === roomTypeId));
@@ -68,9 +71,9 @@ export default function ToolWizard() {
   const goNext = useRef<() => void>(() => {});
   useEffect(() => {
     if (!armed || !focused) return;
-    const timer = setTimeout(() => { setArmed(0); goNext.current(); }, AUTO_MS);
+    const timer = setTimeout(() => { setArmed(0); goNext.current(); }, wait);
     return () => clearTimeout(timer);
-  }, [armed, focused]);
+  }, [armed, focused, wait]);
   const [changing, setChanging] = useState(false);
   const categories = useStore((s) => s.categories);
   const inspirations = useStore((s) => s.inspirations);
@@ -106,7 +109,7 @@ export default function ToolWizard() {
   })];
   const intro = index === 0 && !w.introSeen && w.toolId === id;
 
-  const arm = () => { if (settings.wizardAutoNext !== false && !last) setArmed((n) => n + 1); };
+  const arm = (ms = AUTO_MS) => { if (settings.wizardAutoNext !== false && !last) { setWait(ms); setArmed((n) => n + 1); } };
   const changeInspiration = (next?: string) => {
     const picture = inspirations.find((x) => x.id === next);
     w.repick({ inspirationId: picture?.id, styleId: picture?.styleId, roomTypeId: categories.find((c) => c.id === picture?.categoryId)?.roomTypeId });
@@ -149,13 +152,13 @@ export default function ToolWizard() {
       max={720}
       header={<WizardHeader key={intro ? 'intro' : 'steps'} design={design} title={L(tool.title)} steps={track} index={index + 1} valid={valid} live={live && !intro} slots={slots}
         cover={w.photoUri || inspiration?.image || style?.image || tool.media?.images?.[0] || fallbackCover} free={!user?.freeUsed} onBack={index > 0 ? back : undefined} onClose={close} />}
-      footer={<WizardCta design={design} live={live} title={last ? t('wizard.generate') : t('common.continue')} onPress={() => { setArmed(0); next(); }} countdown={armed ? AUTO_MS : 0} disabled={!valid} loading={checking} last={last} />}
+      footer={<WizardCta design={design} live={live} title={last ? t('wizard.generate') : t('common.continue')} onPress={() => { setArmed(0); next(); }} countdown={armed ? wait : 0} disabled={!valid} loading={checking} last={last} />}
     >
       {/* Another tool can only be picked on the first page; another picture on any step. */}
       <FirstStepCard testID={inspiration ? 'explore-picked' : 'first-step'} live={live} image={pickImage} label={pickLabel} name={pickName}
         onChange={inspiration || index === 0 ? () => { setArmed(0); setChanging(true); } : undefined} />
       <Animated.View key={key} entering={design !== 'classic' && live ? FadeInDown.delay(80).duration(340) : undefined}>
-      {key === 'photo' && <StepPhoto titled={titled} photo={w.photoUri} onChange={(uri) => { w.setPhoto(uri); if (uri) arm(); else setArmed(0); }} draft={d} onDraft={(p) => w.patch(p)} />}
+      {key === 'photo' && <StepPhoto titled={titled} photo={w.photoUri} onChange={(uri) => { w.setPhoto(uri); if (uri) arm(PHOTO_MS); else setArmed(0); }} draft={d} onDraft={(p) => w.patch(p)} />}
       {key === 'room' && <StepRoom titled={titled} group={tool.roomGroup} value={d.roomTypeId} onChange={(v) => { w.patch({ roomTypeId: v }); arm(); }} />}
       {key === 'style' && <StepStyle titled={titled} value={d.styleId} onChange={(v) => { w.patch({ styleId: v }); arm(); }} />}
       {key === 'mode' && <StepMode mode={d.mode} paletteId={d.paletteId} onMode={(m) => w.patch({ mode: m })} onPalette={(p) => w.patch({ paletteId: p })} />}
