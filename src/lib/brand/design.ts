@@ -25,32 +25,42 @@ export interface Concept {
   /** Icon families (see scripts/gen-brand-icons.py); empty = no icon. */
   groups: string[]; pos: IconPos[];
   size: number;
+  /** Icon size relative to the stroke-matched one (below 1 when a frame around the icon would dwarf the name). */
+  emblem?: number;
   /** Gap between icon and text, as a fraction of the type size. */
   gap: number;
   strategies: Strategy[]; decor: Decor;
-  mono?: { shapes: ('circle' | 'squircle' | 'square')[]; withName: boolean };
+  mono?: { shapes: ('circle' | 'squircle' | 'square' | 'none')[]; withName: boolean };
 }
 
 const SERIF = ['Playfair Display', 'Cormorant Garamond', 'Fraunces', 'Lora', 'Libre Baskerville', 'EB Garamond', 'Crimson Pro'];
 const GEO = ['Plus Jakarta Sans', 'Manrope', 'Outfit', 'DM Sans', 'Urbanist', 'Sora', 'Lexend', 'Inter'];
-const SOFT = ['Nunito', 'Quicksand', 'Outfit', 'Urbanist', 'Lexend'];
 const AR_SANS = ['Cairo', 'Tajawal', 'Almarai', 'IBM Plex Sans Arabic', 'Readex Pro', 'Vazirmatn', 'Alexandria', 'Mada'];
 const AR_SERIF = ['Amiri', 'Markazi Text', 'Noto Naskh Arabic', 'El Messiri'];
 const AR_DISPLAY = ['Noto Kufi Arabic', 'Reem Kufi', 'El Messiri', 'Alexandria'];
 
 export const CONCEPTS: Concept[] = [
-  { id: 'atelier', type: 'iconText', latin: SERIF, arabic: AR_SERIF, weight: [500, 600], cases: ['none'], tracking: [0, 2], groups: ['furniture', 'decor'], pos: ['start'], size: 28, gap: 0.3, strategies: ['ink', 'deep', 'tonal'], decor: 'none' },
-  { id: 'maison', type: 'text', latin: ['Cormorant Garamond', 'Playfair Display', 'Cinzel', 'Bodoni Moda', 'Libre Baskerville'], arabic: AR_SERIF, weight: [500, 600], cases: ['upper'], tracking: [14, 22], groups: [], pos: [], size: 26, gap: 0, strategies: ['ink', 'brand', 'tonal'], decor: 'none' },
-  { id: 'studio', type: 'iconText', latin: ['Montserrat', 'Josefin Sans', 'Raleway', 'Syne', ...GEO.slice(0, 3)], arabic: AR_SANS, weight: [500, 600], cases: ['upper'], tracking: [10, 16], groups: ['architecture', 'lighting'], pos: ['top'], size: 22, gap: 0.3, strategies: ['ink', 'brand', 'deep'], decor: 'none' },
-  { id: 'modern', type: 'iconText', latin: GEO, arabic: AR_SANS, weight: [600, 700], cases: ['none'], tracking: [-3, -1], groups: ['architecture', 'rooms', 'furniture'], pos: ['start'], size: 28, gap: 0.28, strategies: ['brand', 'deep', 'ink'], decor: 'none' },
+  // Moroccan doorway around a piece of furniture, the name in capitals below.
+  { id: 'riad', type: 'iconText', latin: ['Cinzel', 'Cormorant Garamond', 'Playfair Display'], arabic: ['El Messiri'], weight: [600, 700], cases: ['upper'], tracking: [12, 18], groups: ['furniture', 'lighting', 'decor'], pos: ['top'], size: 32, gap: 0.3, emblem: 0.75, strategies: ['deep', 'brand', 'ink'], decor: 'arch' },
+  // A gable roof spanning the name: the house, in one stroke.
+  { id: 'rooftop', type: 'text', latin: GEO, arabic: AR_DISPLAY, weight: [700, 800], cases: ['lower', 'none'], tracking: [-3, -1], groups: [], pos: [], size: 30, gap: 0, strategies: ['ink', 'deep', 'brand'], decor: 'roof' },
+  // App-like seal: the icon reversed out of a solid tile.
+  { id: 'seal', type: 'iconText', latin: GEO, arabic: AR_SANS, weight: [700, 800], cases: ['none'], tracking: [-3, -1], groups: ['furniture', 'architecture', 'lighting'], pos: ['start'], size: 28, gap: 0.34, strategies: ['brand', 'deep'], decor: 'tile' },
+  // Picture-frame corners, like a gallery plate.
+  { id: 'gallery', type: 'text', latin: ['Bodoni Moda', 'Playfair Display', 'Fraunces', 'Libre Baskerville'], arabic: AR_SERIF, weight: [500, 600], cases: ['upper'], tracking: [10, 16], groups: [], pos: [], size: 26, gap: 0, strategies: ['ink', 'tonal', 'deep'], decor: 'corners' },
+  // Editorial magazine head: thin rules on both sides.
+  { id: 'maison', type: 'text', latin: ['Cormorant Garamond', 'Playfair Display', 'Cinzel', 'Bodoni Moda'], arabic: AR_SERIF, weight: [500, 600], cases: ['upper'], tracking: [14, 22], groups: [], pos: [], size: 26, gap: 0, strategies: ['ink', 'brand', 'tonal'], decor: 'rules' },
+  // Architect's lockup: icon, hairline, spaced capitals.
+  { id: 'blueprint', type: 'iconText', latin: ['Space Grotesk', 'Sora', 'Work Sans', 'Lexend'], arabic: AR_SANS, weight: [500, 600], cases: ['upper'], tracking: [8, 12], groups: ['architecture'], pos: ['start'], size: 24, gap: 0.38, strategies: ['tonal', 'ink', 'deep'], decor: 'divider' },
+  // Sunrise over the floor line.
+  { id: 'horizon', type: 'text', latin: ['Fraunces', 'Lora', 'Urbanist', 'Outfit'], arabic: AR_DISPLAY, weight: [600, 700], cases: ['none'], tracking: [0, 2], groups: [], pos: [], size: 30, gap: 0, strategies: ['deep', 'brand', 'ink'], decor: 'horizon' },
+  // Bold word with one square full stop.
+  { id: 'signature', type: 'text', latin: ['Syne', 'Sora', 'Plus Jakarta Sans', 'Outfit'], arabic: ['Cairo', 'Alexandria', 'Tajawal', 'Readex Pro'], weight: [700, 800], cases: ['lower'], tracking: [-4, -2], groups: [], pos: [], size: 32, gap: 0, strategies: ['ink'], decor: 'dot' },
+  // Monogram standing in a doorway.
+  { id: 'portal', type: 'monogram', latin: ['Playfair Display', 'Cormorant Garamond', 'Fraunces'], arabic: ['Cairo'], weight: [600, 700], cases: ['upper'], tracking: [0, 2], groups: [], pos: [], size: 38, gap: 0, strategies: ['deep', 'brand', 'ink'], decor: 'arch', mono: { shapes: ['none'], withName: false } },
   { id: 'monogram', type: 'monogram', latin: [...SERIF.slice(0, 3), ...GEO.slice(0, 4)], arabic: AR_SANS, weight: [600, 700], cases: ['upper', 'none'], tracking: [0, 3], groups: [], pos: [], size: 26, gap: 0, strategies: ['brand', 'deep', 'tonal'], decor: 'none', mono: { shapes: ['squircle', 'circle'], withName: true } },
-  { id: 'wordmark', type: 'text', latin: [...GEO, 'Montserrat', 'Poppins'], arabic: AR_DISPLAY, weight: [700, 800], cases: ['none'], tracking: [-4, -2], groups: [], pos: [], size: 30, gap: 0, strategies: ['brand', 'gradient', 'ink'], decor: 'underline' },
-  { id: 'minimal', type: 'text', latin: ['Inter', 'DM Sans', 'Manrope', 'Outfit', 'Urbanist', 'Josefin Sans'], arabic: AR_SANS, weight: [400, 500], cases: ['lower'], tracking: [4, 8], groups: [], pos: [], size: 28, gap: 0, strategies: ['ink', 'brand'], decor: 'none' },
-  { id: 'lumiere', type: 'iconText', latin: ['Cormorant Garamond', 'Playfair Display', 'Fraunces', 'Lora'], arabic: AR_SERIF, weight: [500, 600], cases: ['none'], tracking: [0, 2], groups: ['lighting'], pos: ['start', 'end'], size: 28, gap: 0.3, strategies: ['deep', 'tonal', 'ink'], decor: 'none' },
-  { id: 'nest', type: 'iconText', latin: SOFT, arabic: ['Cairo', 'Tajawal', 'Almarai', 'Readex Pro'], weight: [600, 700], cases: ['none'], tracking: [-1, 0], groups: ['architecture', 'rooms', 'decor'], pos: ['start'], size: 28, gap: 0.3, strategies: ['brand', 'deep'], decor: 'none' },
-  { id: 'gallery', type: 'monogram', latin: ['Playfair Display', 'Cormorant Garamond', 'Fraunces', 'Bodoni Moda'], arabic: AR_SERIF, weight: [600, 700], cases: ['upper'], tracking: [0, 2], groups: [], pos: [], size: 26, gap: 0, strategies: ['ink', 'tonal', 'deep'], decor: 'none', mono: { shapes: ['circle', 'square'], withName: false } },
-  { id: 'blueprint', type: 'iconText', latin: ['Space Grotesk', 'Sora', 'Work Sans', 'Lexend', 'Inter'], arabic: AR_SANS, weight: [500, 600], cases: ['upper'], tracking: [6, 10], groups: ['architecture'], pos: ['start'], size: 24, gap: 0.34, strategies: ['tonal', 'ink', 'deep'], decor: 'none' },
-  { id: 'heritage', type: 'text', latin: ['Libre Baskerville', 'Playfair Display', 'Lora', 'Fraunces'], arabic: AR_SERIF, weight: [600, 700], cases: ['title'], tracking: [0, 1], groups: [], pos: [], size: 26, gap: 0, strategies: ['deep', 'brand'], decor: 'badge' },
+  { id: 'atelier', type: 'iconText', latin: SERIF, arabic: AR_SERIF, weight: [500, 600], cases: ['none'], tracking: [0, 2], groups: ['furniture', 'decor'], pos: ['top'], size: 28, gap: 0.2, strategies: ['ink', 'deep', 'tonal'], decor: 'divider' },
+  { id: 'wordmark', type: 'text', latin: [...GEO, 'Montserrat', 'Poppins'], arabic: AR_DISPLAY, weight: [700, 800], cases: ['none'], tracking: [-4, -2], groups: [], pos: [], size: 30, gap: 0, strategies: ['gradient'], decor: 'underline' },
 ];
 export const CONCEPT_IDS = CONCEPTS.map((c) => c.id);
 export const conceptById = (id: string) => CONCEPTS.find((c) => c.id === id);
@@ -139,7 +149,7 @@ export function designLogo(spec: LogoSpec, seed: number, locks: Locks, tone: Ton
       if (concept.mono) { next.mono.shape = pickOne(concept.mono.shapes); next.mono.withName = concept.mono.withName; next.mono.scale = 150; next.mono.text = ''; }
     }
     // The icon's stroke follows the text's stem, whatever font ended up in the logo.
-    if (next.type === 'iconText') next.icon.scale = iconScaleFor(next.font, next.weight);
+    if (next.type === 'iconText') next.icon.scale = Math.round(iconScaleFor(next.font, next.weight) * (concept.emblem ?? 1));
   }
   return { spec: cleanSpec(next, spec.name), concept: concept.id, strategy, base };
 }

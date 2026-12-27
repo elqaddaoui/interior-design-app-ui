@@ -147,7 +147,7 @@ export function SlideshowImages({ images, onChange, ratio }: { images: string[];
         <Txt testID="slide-drag-hint" className="text-muted text-[12px]">{over ? t('ax.dropHere') : t('ax.dragHint')}</Txt>
         <View testID="slide-grid" onLayout={(e) => setRowW(Math.floor(e.nativeEvent.layout.width))} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: GAP }}>
           {tileW > 0 ? rows.map((row, i) => (
-            <DragRow key={row.id} id={row.id} reorder={reorder} layout="grid" bare handleStyle={cover} onMove={(d) => move(i, i + d)} style={{ width: tileW }}>{(handle) => (
+            <DragRow key={row.id} id={row.id} reorder={reorder} layout="grid" gap={GAP} bare handleStyle={cover} onMove={(d) => move(i, i + d)} style={{ width: tileW }}>{(handle) => (
               <RightClick items={() => menuOf(i)}>
                 <View testID={`slide-${i}`} className="rounded-xl border border-line" style={{ width: tileW, padding: 3, gap: 3 }}>
                   <View style={{ width: '100%', height: imgH }}>

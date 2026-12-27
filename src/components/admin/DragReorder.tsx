@@ -4,9 +4,10 @@ import type { DragLatest } from './DragHandleDetector';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { Icon } from '@/components/ui/Icon';
 import { useVerticalScroller } from '@/hooks/useViewState';
-import { useT } from '@/i18n';
+import { isRtl, useT } from '@/i18n';
 import { useTheme } from '@/theme/ThemeProvider';
 import { NO_CONTEXT_MENU, NO_SELECT } from '@/lib/noSelect';
+import { dropBarOffset, nearestSlot } from '@/lib/reorder';
 
 type Rect = { x: number; y: number; w: number; h: number };
 type DragState = { id: string; hover: string | null; after: boolean; count: number; ids: string[] } | null;
@@ -61,14 +62,12 @@ export function useReorder(ids: string[], selected: string[], commit: (ids: stri
     const s = live.current;
     if (!s.ready) return;
     const dy = -scrollDelta(); // rows measured at drag start move up when the page scrolls down
-    let found: string | null = null;
-    for (const [id, r] of s.rects) {
-      if (s.moving.includes(id)) continue;
-      if (s.x >= r.x && s.x <= r.x + r.w && s.y >= r.y + dy && s.y <= r.y + dy + r.h) { found = id; break; }
-    }
-    if (!found) return; // in a gap between rows: keep the previous target
+    if (Number.isNaN(s.x)) return; // no pointer position yet
+    const near = nearestSlot(s.rects, s.x, s.y - dy);
+    // Over its own slot (or one of the dragged group) nothing would move: show no bar and drop nowhere.
+    const found = near && !s.moving.includes(near) ? near : null;
     const order = latest.current.ids;
-    const after = order.indexOf(s.moving[0]) < order.indexOf(found);
+    const after = !!found && order.indexOf(s.moving[0]) < order.indexOf(found);
     if (found === s.hover && after === s.after) return;
     s.hover = found; s.after = after;
     setDrag((old) => old && { ...old, hover: found, after });
@@ -81,14 +80,16 @@ export function useReorder(ids: string[], selected: string[], commit: (ids: stri
     const s = live.current;
     const { ids: order, selected: sel, scroller: sc } = latest.current;
     s.moving = sel.includes(id) ? order.filter((x) => sel.includes(x)) : [id];
-    s.rects = new Map(); s.ready = false; s.hover = null; s.after = false;
+    s.rects = new Map(); s.ready = false; s.hover = null; s.after = false; s.x = NaN; s.y = NaN;
     s.startOffset = sc?.offset.current ?? 0;
     setDrag({ id, hover: null, after: false, count: s.moving.length, ids: s.moving });
     if (Platform.OS !== 'web') void import('expo-haptics').then((h) => h.selectionAsync()).catch(() => {});
     await Promise.all(order.map((rowId) => new Promise<void>((done) => {
       const node = views.current.get(rowId);
       if (!node) return done();
-      node.measureInWindow((x, y, w, h) => { s.rects.set(rowId, { x, y, w, h }); done(); });
+      // A dragged row may already have left its slot when it is measured: take its translation out so its HOME position is stored.
+      const moved = s.moving.includes(rowId);
+      node.measureInWindow((x, y, w, h) => { s.rects.set(rowId, { x: moved ? x - tx.get() : x, y: moved ? y - ty.get() : y, w, h }); done(); });
     })));
     s.ready = true;
     hoverAt();
@@ -106,7 +107,7 @@ export function useReorder(ids: string[], selected: string[], commit: (ids: stri
       follow.current?.();
       hoverAt();
     }, 30);
-  }, [hoverAt]);
+  }, [hoverAt, tx, ty]);
 
   const update = useCallback((x: number, y: number) => { live.current.x = x; live.current.y = y; hoverAt(); }, [hoverAt]);
 
@@ -127,13 +128,15 @@ export function useReorder(ids: string[], selected: string[], commit: (ids: stri
  * One draggable row/tile. `children` receives the handle element so each layout decides where it sits.
  * The handle is the ONLY drag surface: the rest of the row keeps scrolling, tapping and long-press selection.
  */
-export function DragRow({ id, reorder, layout = 'list', handleStyle, handleTone = 'muted', bare, onMove, children, style }: {
-  id: string; reorder: Reorder; layout?: 'list' | 'grid'; handleStyle?: StyleProp<ViewStyle>; handleTone?: 'muted' | 'light';
+export function DragRow({ id, reorder, layout = 'list', gap = 8, pad = 0, handleStyle, handleTone = 'muted', bare, onMove, children, style }: {
+  id: string; reorder: Reorder; layout?: 'list' | 'grid';
+  /** Space between two neighbouring row boxes, and the padding inside a box around its card: they centre the insertion bar. */
+  gap?: number; pad?: number; handleStyle?: StyleProp<ViewStyle>; handleTone?: 'muted' | 'light';
   /** No icon: the handle is an invisible surface (sized by `handleStyle`) so a whole picture can be grabbed. */
   bare?: boolean;
   onMove?: (direction: -1 | 1) => void; children: (handle: React.ReactNode) => React.ReactNode; style?: StyleProp<ViewStyle>;
 }) {
-  const { t } = useT();
+  const { t, lang } = useT();
   const { tx, ty, lift } = reorder;
   // Mutable holders (not refs): the gesture callbacks below run outside render, long after these are set.
   const [last] = useState(() => ({ x: 0, y: 0 }));
@@ -202,8 +205,8 @@ export function DragRow({ id, reorder, layout = 'list', handleStyle, handleTone 
     <Animated.View ref={ref as never} collapsable={false}
       style={[{ position: 'relative', zIndex: active ? 100 : follower ? 99 : hovered ? 2 : 0 }, active ? { boxShadow: '0 16px 36px rgba(0,0,0,0.28)', borderRadius: 18 } as ViewStyle : follower ? { boxShadow: '0 10px 24px rgba(0,0,0,0.2)', borderRadius: 18 } as ViewStyle : null, moving || settling ? motion : null, style]}>
       {children(handle)}
-      {active && count > 1 ? <View pointerEvents="none" style={{ position: 'absolute', top: -8, end: -8, minWidth: 24, height: 24, borderRadius: 12, paddingHorizontal: 6, backgroundColor: '#111', alignItems: 'center', justifyContent: 'center' }}><DragCount n={count} /></View> : null}
-      {hovered ? <DropMark layout={layout} after={after} /> : null}
+      {active && count > 1 ? <View pointerEvents="none" style={{ position: 'absolute', top: -8, ...sideOf('end', -8, isRtl(lang)), minWidth: 24, height: 24, borderRadius: 12, paddingHorizontal: 6, backgroundColor: '#111', alignItems: 'center', justifyContent: 'center' }}><DragCount n={count} /></View> : null}
+      {hovered ? <DropMark layout={layout} after={after} gap={gap} pad={pad} /> : null}
     </Animated.View>
   );
 }
@@ -213,12 +216,20 @@ function DragCount({ n }: { n: number }) {
   return <Text style={{ color: '#fff', fontWeight: '800', fontSize: 12 }}>{n}</Text>;
 }
 
+/**
+ * A reading-side offset. React Native Web resolves `start` / `end` as left-to-right even inside a right-to-left page (the grid bar then
+ * showed on the wrong side of the card in Arabic and Darija), so the web gets the physical side; phones keep the logical one.
+ */
+const sideOf = (side: 'start' | 'end', value: number, rtl: boolean): ViewStyle =>
+  Platform.OS !== 'web' ? { [side]: value } : (side === 'start') !== rtl ? { left: value } : { right: value };
+
 /** Insertion bar: where the dragged row will land (before the target when dragging up, after it when dragging down). */
-function DropMark({ layout, after }: { layout: 'list' | 'grid'; after: boolean }) {
+function DropMark({ layout, after, gap, pad }: { layout: 'list' | 'grid'; after: boolean; gap: number; pad: number }) {
   const { colors } = useTheme();
+  const rtl = isRtl(useT().lang);
   const common = { position: 'absolute', backgroundColor: colors.primary, borderRadius: 4, zIndex: 5 } as const;
   const bar: ViewStyle = layout === 'list'
-    ? { ...common, height: 4, start: 10, end: 10, ...(after ? { bottom: -5 } : { top: -5 }) }
-    : { ...common, width: 4, top: 6, bottom: 6, ...(after ? { end: -5 } : { start: -5 }) };
-  return <View pointerEvents="none" style={bar} />;
+    ? { ...common, height: 4, start: pad + 10, end: pad + 10, ...(after ? { bottom: dropBarOffset(gap) } : { top: dropBarOffset(gap) }) }
+    : { ...common, width: 4, top: pad, bottom: pad, ...sideOf(after ? 'end' : 'start', dropBarOffset(gap), rtl) };
+  return <View testID="drop-mark" pointerEvents="none" style={bar} />;
 }

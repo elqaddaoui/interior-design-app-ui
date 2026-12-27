@@ -17,7 +17,7 @@ import { SettingAnchor } from '@/components/admin/AudienceBadge';
 type Engine = { label: string; configured: boolean; source: 'env' | 'db' | 'model' | 'none' };
 type Rotation = { on: boolean; ids: string[]; pool: { id: string; name: string; engine: string; modelName: string }[]; next: string; active: boolean };
 type Status = { managed?: boolean; engines: Record<string, Engine>; live: boolean; chainI2I: string[]; chainT2I: string[]; rotation?: Rotation };
-const NAMES = ['pollinations', 'openai'] as const;
+const NAMES = ['cloudflare', 'pollinations', 'openai'] as const;
 
 /**
  * Rotation: ONE switch and a checklist of the models that take turns (each new creation uses the next one; a model without key or
@@ -81,7 +81,7 @@ function RotationBox({ status }: { status: Status | null }) {
 
 /**
  * Admin > AI models: which image engines have a key (write-only, never shown again), and whether clients may switch models.
- * Free default: Pollinations (one free key from enter.pollinations.ai). Any OpenAI-compatible images API can be added as well.
+ * Free engines: Cloudflare Workers AI (daily allowance, "accountId:token") and Pollinations (a key from enter.pollinations.ai). Any OpenAI-compatible images API can be added as well.
  */
 export function AiEnginePanel() {
   const { t } = useT();

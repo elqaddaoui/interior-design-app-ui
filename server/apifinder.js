@@ -4,9 +4,10 @@
  * Why not just a list: model catalogues lie by omission (a model can be listed and broken, "free" and out of quota, "photo capable" and
  * silently ignoring the photo). So every candidate goes through four steps, and only the third one is trusted over the others:
  *
- *   1. DISCOVER  five public sources in parallel, each isolated (one outage never blocks the rest, each reports ok / error / count / ms):
- *                Pollinations (the engine the app already speaks), Pollinations keyless, OpenRouter, Hugging Face Inference Providers, AI Horde.
- *                Paid models are counted and dropped: only free / free-tier ones are kept.
+ *   1. DISCOVER  six public sources in parallel, each isolated (one outage never blocks the rest, each reports ok / error / count / ms):
+ *                Cloudflare Workers AI (daily free allowance, read from its published price table), Pollinations, Pollinations keyless,
+ *                OpenRouter, Hugging Face Inference Providers, AI Horde. Paid models are counted and dropped. NOT_FREE below lists the
+ *                providers that were checked by hand and rejected, with the reason.
  *   2. SCORE     a transparent 0-100 score: capability for THIS app (photo-to-photo editing matters most), quality prior, price, the
  *                provider's own health figure, live proof and stability. Every point is listed as a reason on screen.
  *   3. PROVE     a real generation with a fixed interior prompt (and, for photo-capable models, a real edit of that picture), checked for
@@ -22,6 +23,7 @@
  */
 const { Buffer } = require('node:buffer');
 const { sniffMime, imageSize } = require('./imagegen/image');
+const cloudflare = require('./imagegen/cloudflare');
 
 const SETTINGS_KEY = 'finder_settings';
 const STATE_KEY = 'finder_state';
@@ -34,7 +36,21 @@ const MAX_CANDIDATES = 160;
 const PROBE_PROMPT = 'Photorealistic interior photograph of a bright modern living room, linen sofa, oak floor, large window, soft natural daylight, 35mm lens';
 const EDIT_PROMPT = 'Redesign this room: change the sofa to a deep green velvet sofa, keep the room layout, walls, window and floor exactly as they are';
 
+const CF_DAILY = 10000; // free neurons per day on every Cloudflare account
+const CF_PROBE_MIN = 30; // models allowing fewer pictures a day are only tested by hand (one test would eat too much of the allowance)
+const CF_PRICING = 'https://developers.cloudflare.com/workers-ai/platform/pricing/index.md';
+
+/** Checked by hand (official pages) and deliberately not offered. Shown on screen so nobody wonders why they are missing. */
+const CHECKED_AT = '2026-12-26';
+const NOT_FREE = [
+  { name: 'Google Gemini API', why: 'gemini', url: 'https://ai.google.dev/gemini-api/docs/pricing' },
+  { name: 'Hugging Face', why: 'huggingface', url: 'https://huggingface.co/docs/inference-providers/en/pricing' },
+  { name: 'NVIDIA API catalog', why: 'nvidia', url: 'https://docs.api.nvidia.com/nim/reference/black-forest-labs-flux_1-kontext-dev-infer' },
+  { name: 'ModelScope', why: 'modelscope', url: 'https://www.modelscope.ai/docs/model-service/API-Inference/limits' },
+];
+
 const SOURCES = {
+  cloudflare: { label: 'Cloudflare Workers AI', keyUrl: 'https://dash.cloudflare.com/?to=/:account/ai/workers-ai', docs: 'https://developers.cloudflare.com/workers-ai/platform/pricing/' },
   pollinations: { label: 'Pollinations', keyUrl: 'https://enter.pollinations.ai/keys', docs: 'https://gen.pollinations.ai/image/models' },
   keyless: { label: 'Pollinations (no key)', keyUrl: '', docs: 'https://image.pollinations.ai/models' },
   openrouter: { label: 'OpenRouter', keyUrl: 'https://openrouter.ai/keys', docs: 'https://openrouter.ai/models?output_modalities=image' },
@@ -50,8 +66,8 @@ const fail = (status, message) => Object.assign(new Error(message), { status });
 /* ------------------------------------------------------------------ quality prior: a lineage heuristic, NOT a benchmark (the live proof is what decides) */
 const PRIORS = [
   [/gpt-image-2|nano-banana-(?:pro|2)|seedream-5|flux-3-image$|flux\.2-(?:max|pro)|qwen-image-3/i, 19],
-  [/flux\.1-kontext|flux\.2-flex|flux-3-image-klein|qwen-image-2|mai-image-2\.[67]|grok-imagine|riverflow|krea/i, 16],
-  [/flux\.2-klein|flux\.1\.1-pro|seedream|recraft|nano|gemini|gpt-image|hy-image|muse|mai-image/i, 14],
+  [/flux\.1-kontext|flux\.2-flex|flux-2-dev|flux-3-image-klein|qwen-image-2|mai-image-2\.[67]|grok-imagine|riverflow|krea/i, 16],
+  [/flux[.-]2-klein|flux\.1\.1-pro|seedream|recraft|nano|gemini|gpt-image|hy-image|muse|mai-image/i, 14],
   [/z-image|schnell|lightning|flux/i, 12],
   [/sdxl|juggernaut|albedo|realistic|icbinp|dreamshaper|deliberate|epicrealism|stable[- ]diffusion/i, 8],
   [/sana/i, 5],
@@ -60,10 +76,41 @@ const qualityPrior = name => (PRIORS.find(([re]) => re.test(name)) || [null, 6])
 
 /* ------------------------------------------------------------------ 1. DISCOVER: one pure normaliser per source (tested with recorded answers) */
 const base = (source, fields) => ({
-  source, engine: null, tier: 'free-tier', i2i: false, refs: 0, connectable: false, needsKey: false, health: null, latencyHint: null, community: false, note: '', ...fields,
+  source, engine: null, tier: 'free-tier', freeDaily: null, pollen: null, i2i: false, refs: 0, connectable: false, needsKey: false, health: null, latencyHint: null, community: false, note: '', ...fields,
 });
 
-/** gen.pollinations.ai/image/models. Free = not paid_only. The only source the app can call today (engine "pollinations"). */
+/** Neurons one typical 1024x768 render costs, from the text of the price table. null = a format we do not understand. */
+function neuronsPerImage(cell, model) {
+  const find = re => { const m = re.exec(cell); return m ? Number(m[1]) : 0; };
+  const edit = cloudflare.editsPhotos(model);
+  const first = find(/([\d.]+) neurons per first MP/);
+  if (first) return first + (edit ? find(/([\d.]+) neurons per input image MP/) * 0.25 : 0);
+  const steps = /schnell|klein/.test(model) ? 4 : 25;
+  const output = find(/([\d.]+) neurons per output 512x512 tile, per step/);
+  if (output) return (output * 4 + (edit ? find(/([\d.]+) neurons per input 512x512 tile, per step/) : 0)) * steps;
+  const tile = find(/([\d.]+) neurons per 512x512 tile/);
+  return tile ? tile * 4 + find(/([\d.]+) neurons per step/) * steps : null;
+}
+/** Cloudflare's price table (markdown). Only the FLUX models are kept: they are the ones whose request format the app speaks. */
+function fromCloudflare(markdown) {
+  const out = [];
+  const section = String(typeof markdown === 'string' ? markdown : '').split(/^## Image model pricing$/m)[1]?.split(/^## /m)[0] || '';
+  for (const line of section.split('\n')) {
+    const cells = line.split('|').map(c => c.trim());
+    const model = cells[1] || '';
+    if (!/^@cf\/black-forest-labs\/flux-[a-z0-9.-]+$/.test(model)) continue;
+    const neurons = neuronsPerImage(cells[3] || '', model);
+    if (!neurons) continue;
+    const i2i = cloudflare.editsPhotos(model);
+    out.push(base('cloudflare', {
+      id: `cloudflare:${model}`, provider: 'cloudflare', engine: 'cloudflare', model, title: model.split('/').pop(), publisher: 'Black Forest Labs',
+      tier: 'daily', i2i, refs: i2i ? cloudflare.MAX_INPUTS : 0, connectable: true, needsKey: true, freeDaily: Math.floor(CF_DAILY / neurons),
+    }));
+  }
+  return { items: out, paid: 0 };
+}
+
+/** gen.pollinations.ai/image/models. Not paid_only = payable from the small pollen balance a free account earns (not a renewing free tier). */
 function fromPollinations(list) {
   const out = []; let paid = 0;
   for (const m of Array.isArray(list) ? list : []) {
@@ -72,7 +119,8 @@ function fromPollinations(list) {
     const i2i = (m.input_modalities || []).includes('image');
     out.push(base('pollinations', {
       id: `pollinations:${m.name}`, provider: 'pollinations', engine: 'pollinations', model: m.name, title: text(m.title || m.name, 80), publisher: text(m.publisher, 40),
-      i2i, refs: i2i ? clamp(Number(m.max_reference_images) || 1, 1, 10) : 0, connectable: true, needsKey: true,
+      i2i, refs: i2i ? clamp(Number(m.max_reference_images) || 1, 1, 10) : 0, connectable: true, needsKey: true, tier: 'credit',
+      pollen: Number(m.pricing?.completionImageTokens) > 0 && !Number(m.pricing?.promptTextTokens) ? Number(m.pricing.completionImageTokens) : null,
       community: m.community === true || /^community\//.test(m.name),
       health: m.health && Number.isFinite(Number(m.health.success_rate)) ? { rate: Number(m.health.success_rate), requests: Number(m.health.requests) || 0, status: String(m.health.status || '') } : null,
       note: m.per_user_rpm ? `${m.per_user_rpm} requests / min` : '',
@@ -103,25 +151,16 @@ function fromOpenRouter(json) {
   return { items: out, paid };
 }
 
-const HF_NARROW = /lora|adapter|game[-_ ]?asset|caricature|upscale|restoration|multiple[-_ ]?angles|consistency|tiles|pixel|anime|sticker|icon|logo|portrait|face|try[-_ ]?on|lego/i;
-/** Hugging Face model lists (text-to-image + image-to-image) with their Inference Providers. A model counts only if a provider reports it live. */
+/**
+ * Hugging Face Inference Providers: free accounts get NO monthly credit any more (only paid PRO plans do), so its live models are counted
+ * as paid and never offered.
+ */
 function fromHuggingFace(t2i, i2i) {
-  const edits = new Set((Array.isArray(i2i) ? i2i : []).map(m => m?.id));
-  const out = new Map();
+  const ids = new Set();
   for (const m of [...(Array.isArray(i2i) ? i2i : []), ...(Array.isArray(t2i) ? t2i : [])]) {
-    if (!m || typeof m.id !== 'string' || out.has(m.id)) continue;
-    const live = (Array.isArray(m.inferenceProviderMapping) ? m.inferenceProviderMapping : []).filter(p => p && p.status === 'live');
-    if (!live.length) continue;
-    // Adapters and narrow fine-tunes (LoRA, "game assets", caricature...) are not general interior-design generators.
-    if (HF_NARROW.test(m.id) || (Array.isArray(m.tags) && m.tags.some(t => /^(lora|adapter)$/i.test(String(t))))) continue;
-    const latencies = live.map(p => Number(p.performance?.requestLatencyMs)).filter(n => n > 0);
-    const hasEdit = edits.has(m.id);
-    out.set(m.id, base('huggingface', {
-      id: `huggingface:${m.id}`, provider: 'huggingface', model: m.id, title: m.id.split('/').pop(), publisher: m.id.split('/')[0], i2i: hasEdit, refs: hasEdit ? 1 : 0, needsKey: true,
-      latencyHint: latencies.length ? Math.min(...latencies) : null, note: `Live on ${[...new Set(live.map(p => p.provider))].slice(0, 3).join(', ')}. Free monthly credits with an account.`,
-    }));
+    if (typeof m?.id === 'string' && Array.isArray(m.inferenceProviderMapping) && m.inferenceProviderMapping.some(p => p?.status === 'live')) ids.add(m.id);
   }
-  return { items: [...out.values()].slice(0, 16), paid: 0 };
+  return { items: [], paid: ids.size };
 }
 
 /** aihorde.net crowd-sourced workers, anonymous key. Queue based (seconds to minutes): listed from its status, never used for live renders. */
@@ -162,8 +201,9 @@ function evaluate(c, now = Date.now()) {
   const prior = Math.round(qualityPrior(c.model) * (20 / 19) - (c.community ? 3 : 0));
   points += Math.max(0, prior); reasons.push({ code: 'quality', points: Math.max(0, prior) });
   // price (10)
-  const price = c.tier === 'free' ? 10 : c.tier === 'free-tier' ? 8 : 0;
-  points += price; reasons.push({ code: c.tier === 'free' ? 'free' : 'freeTier', points: price });
+  const daily = c.tier === 'daily';
+  const price = c.tier === 'free' ? 10 : daily ? (c.freeDaily >= CF_PROBE_MIN ? 10 : 3) : c.tier === 'free-tier' ? 8 : c.tier === 'credit' ? 4 : 0;
+  points += price; reasons.push({ code: daily ? 'daily' : c.tier === 'free' ? 'free' : c.tier === 'credit' ? 'credit' : 'freeTier', points: price, ...(daily ? { value: c.freeDaily } : {}) });
   // provider health (8): the figure the provider itself publishes; neutral when unknown
   const health = c.health ? Math.round(8 * clamp(c.health.rate / 100, 0, 1)) : 4;
   points += health; reasons.push({ code: c.health ? 'health' : 'healthUnknown', points: health, value: c.health ? Math.round(c.health.rate * 10) / 10 : null });
@@ -277,13 +317,19 @@ function createFinder({ db, env = process.env, clock = Date.now, fetch: fetchImp
 
   /* ------------------------------------------------------------ keys: read only, never returned */
   async function keyState() {
-    const k = await keyFor('image', 'pollinations').catch(() => null);
-    return { pollinations: !!k?.key };
+    const has = async provider => !!(await keyFor('image', provider).catch(() => null))?.key;
+    return { pollinations: await has('pollinations'), cloudflare: await has('cloudflare') };
   }
+  const callable = (c, keys) => c.source === 'keyless' || (!!c.engine && !!keys[c.engine]);
 
   /* ------------------------------------------------------------ discover */
   async function discover() {
     const jobs = {
+      cloudflare: async () => {
+        const response = await timed(CF_PRICING, { headers: { 'User-Agent': 'dwira-api-finder/1' } }, 12000);
+        if (!response.ok) throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });
+        return fromCloudflare(await response.text());
+      },
       pollinations: () => getJson('https://gen.pollinations.ai/image/models').then(fromPollinations),
       keyless: () => getJson('https://image.pollinations.ai/models').then(fromKeyless),
       openrouter: () => getJson('https://openrouter.ai/api/v1/models?output_modalities=image').then(fromOpenRouter),
@@ -315,6 +361,7 @@ function createFinder({ db, env = process.env, clock = Date.now, fetch: fetchImp
       }
     }
     for (const [id, c] of Object.entries(state.candidates)) {
+      if (c.source === 'huggingface') { delete state.candidates[id]; continue; } // listed by an older version as free: it is not
       const source = state.sources[c.source];
       // A source that failed this round keeps its candidates as they were (an outage is not a removal).
       if (!seen.has(id) && source?.ok && now - c.lastSeen > FORGET_MS) delete state.candidates[id];
@@ -343,6 +390,17 @@ function createFinder({ db, env = process.env, clock = Date.now, fetch: fetchImp
       return { ok: true, ms: clock() - t0, buffer: bytes };
     } catch (error) { return { ms: clock() - t0, error: error?.name === 'AbortError' ? 'timeout' : 'unreachable' }; }
   }
+  /** The same call for Cloudflare, whose wire format is its own (server/imagegen/cloudflare.js). */
+  async function callCloudflare(key, model, prompt, pictures, ms) {
+    const t0 = clock();
+    try {
+      const { url, options } = await cloudflare.buildRequest({ key, model, prompt, pictures, size: { width: 480, height: 352 } }); // small enough to be the edit's input
+      const response = await timed(url, options, ms);
+      if (!response.ok) return { ms: clock() - t0, ...classify(response.status) };
+      const bytes = await cloudflare.readPicture(response);
+      return { ok: true, ms: clock() - t0, buffer: bytes };
+    } catch (error) { return { ms: clock() - t0, error: error?.name === 'AbortError' ? 'timeout' : 'unreachable' }; }
+  }
   const record = (ms, check, extra = {}) => ({ at: clock(), ok: check.ok, ms, ...(check.ok ? { bytes: check.bytes, width: check.width, height: check.height } : { error: check.error }), ...extra });
 
   /** Proof for one candidate. `deadline` (epoch ms) stops the second step when the host's time budget is nearly gone. */
@@ -359,18 +417,21 @@ function createFinder({ db, env = process.env, clock = Date.now, fetch: fetchImp
       } catch (error) { proof.t2i = { at: clock(), ok: false, ms: clock() - t0, error: error?.name === 'AbortError' ? 'timeout' : 'unreachable' }; }
       return proof;
     }
-    if (c.engine !== 'pollinations') return null; // nothing the finder can call yet
-    const k = await keyFor('image', 'pollinations').catch(() => null);
+    if (!c.engine) return null; // nothing the finder can call yet
+    const k = await keyFor('image', c.engine).catch(() => null);
     if (!k?.key) return null;
     const root = String(k.base || env.POLLINATIONS_BASE_URL || POLLINATIONS_BASE).replace(/\/+$/, '');
-    const generated = await callImages(`${root}/images/generations`, k.key, { model: c.model, prompt: PROBE_PROMPT, n: 1, size: '512x384', response_format: 'b64_json' }, Math.min(30000, Math.max(3000, left())));
+    const cf = c.engine === 'cloudflare';
+    const drawMs = Math.min(30000, Math.max(3000, left()));
+    const generated = cf ? await callCloudflare(k.key, c.model, PROBE_PROMPT, [], drawMs)
+      : await callImages(`${root}/images/generations`, k.key, { model: c.model, prompt: PROBE_PROMPT, n: 1, size: '512x384', response_format: 'b64_json' }, drawMs);
     let picture = null;
     if (generated.ok) { const check = checkPicture(generated.buffer); proof.t2i = record(generated.ms, check); if (check.ok) picture = generated.buffer; }
     else proof.t2i = { at: clock(), ok: false, ms: generated.ms, error: generated.error, ...(generated.inconclusive ? { inconclusive: true } : {}) };
     // The step the app really depends on: edit a picture. The picture the model just drew is the test photo.
     if (c.i2i && picture && left() > 6000) {
       const uri = `data:${sniffMime(picture)};base64,${picture.toString('base64')}`;
-      const edited = await callImages(`${root}/images/edits`, k.key, { model: c.model, prompt: EDIT_PROMPT, image: [{ image_url: uri }], n: 1, size: '512x384', response_format: 'b64_json' }, Math.min(30000, left()));
+      const edited = cf ? await callCloudflare(k.key, c.model, EDIT_PROMPT, [picture], Math.min(30000, left())) : await callImages(`${root}/images/edits`, k.key, { model: c.model, prompt: EDIT_PROMPT, image: [{ image_url: uri }], n: 1, size: '512x384', response_format: 'b64_json' }, Math.min(30000, left()));
       if (edited.ok) proof.i2i = record(edited.ms, checkPicture(edited.buffer, { notSameAs: picture }));
       else proof.i2i = { at: clock(), ok: false, ms: edited.ms, error: edited.error, ...(edited.inconclusive ? { inconclusive: true } : {}) };
     }
@@ -395,13 +456,15 @@ function createFinder({ db, env = process.env, clock = Date.now, fetch: fetchImp
     const due = Object.values(state.candidates).filter(c => {
       if (settings.banned.includes(c.id)) return false;
       if (c.source === 'keyless') return true;
-      if (c.engine !== 'pollinations' || !keys.pollinations) return false;
+      if (!callable(c, keys) || (c.tier === 'daily' && c.freeDaily < CF_PROBE_MIN)) return false;
       const t = Math.max(c.proof?.t2i?.at || 0, c.proof?.i2i?.at || 0);
-      return !t || now - t > settings.intervalHours * HOUR;
+      // A working daily-allowance model is re-tested once a day only: every test spends the pictures clients could have had.
+      const wait = c.tier === 'daily' && okRecord(c.proof?.t2i) ? Math.max(24, settings.intervalHours) : settings.intervalHours;
+      return !t || now - t > wait * HOUR;
     });
-    const withKeyOk = c => ({ ...c, keyOk: c.source === 'keyless' || (c.engine === 'pollinations' && keys.pollinations) });
+    const withKeyOk = c => ({ ...c, keyOk: callable(c, keys) });
     const ranked = due.map(c => ({ c, never: !(c.proof?.t2i?.at), s: evaluate(withKeyOk(c), now).score }))
-      .sort((a, b) => (b.never - a.never) || (Number(b.c.i2i) - Number(a.c.i2i)) || b.s - a.s);
+      .sort((a, b) => (b.never - a.never) || (Number(b.c.i2i) - Number(a.c.i2i)) || (Number(b.c.tier === 'daily') - Number(a.c.tier === 'daily')) || b.s - a.s);
     const keyless = ranked.filter(x => x.c.source === 'keyless').map(x => x.c);
     const keyed = ranked.filter(x => x.c.source !== 'keyless').map(x => x.c).slice(0, settings.probeMax);
     return [...keyed, ...keyless];
@@ -454,7 +517,7 @@ function createFinder({ db, env = process.env, clock = Date.now, fetch: fetchImp
       const c = state.candidates[id];
       if (!c) throw fail(404, 'NOT_FOUND');
       const proof = await proveOne(c, { deadline: clock() + budgetMs() });
-      if (!proof) throw fail(409, c.engine === 'pollinations' ? 'KEY_MISSING' : 'NOT_TESTABLE');
+      if (!proof) throw fail(409, c.engine ? 'KEY_MISSING' : 'NOT_TESTABLE');
       apply(c, proof);
       state.probedAt = clock();
       await saveState(state);
@@ -479,15 +542,15 @@ function createFinder({ db, env = process.env, clock = Date.now, fetch: fetchImp
     const [settings, state, keys] = await Promise.all([loadSettings(), loadState(), keyState()]);
     const now = clock();
     const items = Object.values(state.candidates).map(c => {
-      const keyOk = c.source === 'keyless' || c.source === 'horde' || (c.engine === 'pollinations' && keys.pollinations) || (!c.needsKey && c.source !== 'pollinations');
+      const keyOk = c.engine ? !!keys[c.engine] : !c.needsKey;
       const e = evaluate({ ...c, keyOk }, now);
       const latest = [c.proof?.t2i, c.proof?.i2i].filter(Boolean).sort((a, b) => b.at - a.at)[0];
       const banned = settings.banned.includes(c.id);
       const src = SOURCES[c.source] || {};
       return {
-        id: c.id, source: c.source, sourceLabel: src.label || c.source, provider: c.provider, model: c.model, title: c.title, publisher: c.publisher, tier: c.tier,
+        id: c.id, source: c.source, sourceLabel: src.label || c.source, provider: c.provider, model: c.model, title: c.title, publisher: c.publisher, tier: c.tier, freeDaily: c.freeDaily ?? null, pollen: c.pollen ?? null,
         i2i: c.i2i, i2iProven: e.i2iProven, connectable: !!c.connectable, needsKey: !!c.needsKey && !keyOk, keyUrl: src.keyUrl || '', docs: src.docs || '', community: !!c.community, note: c.note,
-        status: e.status, score: e.score, reasons: e.reasons, stale: e.stale, banned, testable: c.source === 'keyless' || (c.engine === 'pollinations' && keys.pollinations),
+        status: e.status, score: e.score, reasons: e.reasons, stale: e.stale, banned, testable: callable(c, keys),
         latencyMs: c.proof?.t2i?.ok ? c.proof.t2i.ms : null, editMs: c.proof?.i2i?.ok ? c.proof.i2i.ms : null, probedAt: latest?.at || null, lastError: latest && !latest.ok ? latest.error : '',
         firstSeen: c.firstSeen,
       };
@@ -498,9 +561,10 @@ function createFinder({ db, env = process.env, clock = Date.now, fetch: fetchImp
     return {
       at: state.at || null, scans: state.scans || 0, probedAt: state.probedAt || null, scanning: await locked(), settings, keys, nextScanAt: settings.autoScan && state.at ? state.at + settings.intervalHours * HOUR : null,
       sources: Object.entries(SOURCES).map(([id, s]) => ({ id, label: s.label, docs: s.docs, keyUrl: s.keyUrl, ...(state.sources[id] || { ok: null, count: 0, paid: 0, ms: 0, error: '', at: null }) })),
-      candidates: items, best: best ? best.id : '', bestUsable: !!best && best.connectable,
+      candidates: items, best: best ? best.id : '', bestUsable: !!best && best.connectable, notFree: NOT_FREE, checkedAt: CHECKED_AT,
       // The best model the app can call as soon as a free key is added (shown when nothing callable has proven itself yet).
-      suggested: (items.find(x => !x.banned && x.connectable && x.status !== 'failing' && x.i2i) || {}).id || '',
+      suggested: ([...items].sort((a, b) => Number(b.tier === 'daily' && b.freeDaily >= CF_PROBE_MIN) - Number(a.tier === 'daily' && a.freeDaily >= CF_PROBE_MIN))
+        .find(x => !x.banned && x.connectable && x.status !== 'failing' && x.i2i) || {}).id || '',
       totals: { found: items.length, verified: items.filter(x => x.status === 'verified').length, editing: items.filter(x => x.i2iProven === true).length, needKey: items.filter(x => x.status === 'needs_key').length },
     };
   }
@@ -516,12 +580,12 @@ function createFinder({ db, env = process.env, clock = Date.now, fetch: fetchImp
     const now = clock();
     const out = [];
     for (const c of Object.values(state.candidates)) {
-      if (c.engine !== 'pollinations' || !c.connectable || settings.banned.includes(c.id)) continue;
+      if (!c.engine || !c.connectable || settings.banned.includes(c.id)) continue;
       const step = i2i ? c.proof?.i2i : c.proof?.t2i;
       if (!okRecord(step) || now - step.at > FRESH_MS) continue;
       const e = evaluate({ ...c, keyOk: true }, now);
       if (e.status !== 'verified') continue;
-      out.push({ model: c.model, label: c.title, refs: c.refs || 1, score: e.score, ms: step.ms });
+      out.push({ engine: c.engine, model: c.model, label: c.title, refs: c.refs || 1, score: e.score, ms: step.ms });
     }
     return out.sort((a, b) => b.score - a.score || a.ms - b.ms).slice(0, 5);
   }
@@ -529,4 +593,4 @@ function createFinder({ db, env = process.env, clock = Date.now, fetch: fetchImp
   return { scan, probe, tick, view, chain, setSettings, getSettings: loadSettings, forget, DEFAULTS };
 }
 
-module.exports = { createFinder, fromPollinations, fromKeyless, fromOpenRouter, fromHuggingFace, fromHorde, evaluate, checkPicture, qualityPrior, classify, PROBE_PROMPT, SOURCES };
+module.exports = { createFinder, fromCloudflare, fromPollinations, fromKeyless, fromOpenRouter, fromHuggingFace, fromHorde, evaluate, checkPicture, qualityPrior, classify, PROBE_PROMPT, SOURCES, NOT_FREE };

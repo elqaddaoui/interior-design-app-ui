@@ -49,6 +49,7 @@ function Editor({ kind, conn, catalog, onClose, onDone }: { kind: ApiKind; conn:
       {meta?.needsUrl || kind === 'other' ? <Field label={meta?.needsUrl ? tr('Base URL') : tr('Base URL (optional)')} value={baseUrl} onChangeText={setBaseUrl} placeholder="https://api.example.com/v1" keyboardType="url" /> : null}
       {meta?.needsModel || kind === 'text' ? <Field label={meta?.needsModel ? tr('Model') : tr('Model (optional)')} value={model} onChangeText={setModel} placeholder="model name" /> : null}
       <Field label={conn ? tr('New key (empty keeps {hint})', { hint: conn.keyHint || tr('the current one') }) : tr('API key')} value={apiKey} onChangeText={setApiKey} secureTextEntry {...({ testID: 'sa-api-key' } as object)} />
+      {provider === 'cloudflare' ? <Hint>{tr('For Cloudflare, paste the Account ID and the API token together, separated by a colon (account:token).')}</Hint> : null}
       <Hint>{tr('The key is stored on the server and can never be read back, not even by you. Stores never see it.')}</Hint>
       <ErrorLine error={error} />
       <Btn testID="sa-api-save" label={conn ? tr('Save') : tr('Add connection')} onPress={submit} busy={busy} disabled={!ready} />
