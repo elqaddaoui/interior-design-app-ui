@@ -20,13 +20,13 @@ function Circle({ uri, on }: { uri: string; on: boolean }) {
   );
 }
 
-export function StepStyle({ value, onChange }: { value?: string; onChange: (id: string) => void }) {
+export function StepStyle({ value, onChange, titled = true }: { titled?: boolean; value?: string; onChange: (id: string) => void }) {
   const { t } = useT();
   const L = useL();
   const styles = sorted(useStore((s) => s.styles)).filter((x) => x.visible);
   return (
     <View>
-      <Txt className="text-[16px] font-bold mb-3">{t('wizard.styleTitle')}</Txt>
+      {titled ? <Txt className="text-[16px] font-bold mb-3">{t('wizard.styleTitle')}</Txt> : null}
       <GridSelector items={styles} cols={{ m: 3, t: 4, d: 6 }} gap={10} renderItem={(s) => (
         <Pressable testID={`style-${s.id}`} onPress={() => onChange(s.id)} className="items-center active:opacity-80">
           <View className="w-full"><Circle uri={s.image} on={value === s.id} /></View>

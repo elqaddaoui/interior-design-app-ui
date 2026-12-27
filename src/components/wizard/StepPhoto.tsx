@@ -12,7 +12,7 @@ import { Input } from '@/components/ui/Field';
 import { PROMPT_MAX } from '@/components/wizard/StepCustom';
 import type { Draft } from '@/data/types';
 
-export function StepPhoto({ photo, onChange, draft, onDraft }: { photo: string; onChange: (uri: string) => void; draft?: Draft; onDraft?: (p: Partial<Draft>) => void }) {
+export function StepPhoto({ photo, onChange, draft, onDraft, titled = true }: { titled?: boolean; photo: string; onChange: (uri: string) => void; draft?: Draft; onDraft?: (p: Partial<Draft>) => void }) {
   const { t } = useT();
   const [sheet, setSheet] = useState(false);
   const [tips, setTips] = useState(false);
@@ -41,7 +41,7 @@ export function StepPhoto({ photo, onChange, draft, onDraft }: { photo: string; 
   }
   return (
     <View>
-      <Txt className="text-[16px] font-bold mb-3">{t('wizard.uploadTitle')}</Txt>
+      {titled ? <Txt className="text-[16px] font-bold mb-3">{t('wizard.uploadTitle')}</Txt> : null}
       {photo ? (
         <Animated.View entering={ZoomIn.duration(250)} className="rounded-2xl overflow-hidden bg-surface2" style={{ aspectRatio: 1.25 }}>
           <Image source={{ uri: photo }} style={{ width: '100%', height: '100%' }} contentFit="cover" transition={Platform.OS === 'web' ? 0 : 200} />

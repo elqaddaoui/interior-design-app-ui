@@ -37,6 +37,7 @@ export const SETTINGS_MAP: SettingEntry[] = [
   { id: 'userNav', audience: 'clients', href: I, icon: 'page-layout-footer', keys: ['userNavStyle'] },
   { id: 'gallery', audience: 'clients', href: I, icon: 'view-grid-outline', keys: ['galleryLayout'] },
   { id: 'layouts', audience: 'clients', href: '/admin/layouts', icon: 'view-dashboard-variant-outline', keys: ['layouts'] },
+  { id: 'wizardDesign', audience: 'clients', href: '/admin/wizard', icon: 'stairs', keys: ['wizardDesign'] },
   { id: 'homeTabs', audience: 'clients', href: '/admin/tabs', icon: 'tab', keys: ['homeTabsVisible'] },
   { id: 'cardLook', audience: 'clients', href: '/admin/studio', icon: 'motion-play-outline', keys: ['toolCards'] },
   { id: 'video', audience: 'clients', href: '/admin/performance', icon: 'speedometer', keys: ['toolCards.video'] },

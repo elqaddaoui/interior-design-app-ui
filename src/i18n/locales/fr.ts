@@ -304,6 +304,7 @@ const fr = {
       performance: 'Performance',
       backup: 'Sauvegarde',
       studio: 'Studio d’animation',
+      wizard: 'Étapes de création',
       layouts: 'Mises en page',
       settingsMap: 'Carte des réglages',
       chats: 'Conversations',

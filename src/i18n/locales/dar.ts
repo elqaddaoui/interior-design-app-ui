@@ -305,6 +305,7 @@ const dar: Dict = {
       performance: 'الأداء',
       backup: 'النسخ الاحتياطي',
       studio: 'ستوديو الحركة',
+      wizard: 'خطوات الإنشاء',
       layouts: 'تخطيطات الصفحات',
       settingsMap: 'خريطة الإعدادات',
       chats: 'المحادثات',

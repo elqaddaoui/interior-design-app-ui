@@ -370,6 +370,7 @@ export interface DemoConfig {
   /** Keep offering follow-ups and the pick list again after each answer. */
   items: DemoMessage[];
 }
+export type WizardDesign = 'classic' | 'journey' | 'ring' | 'ticket' | 'story' | 'quest';
 export type UserNavStyle = 'classic' | 'floating' | 'minimal';
 /** Page layouts (Admin > Page layouts): which demo layout Home / Explore use on a phone and on a computer. */
 export type LayoutScreen = 'home' | 'explore';
@@ -390,6 +391,8 @@ export type LoaderAnim = 'none' | 'spin' | 'pulse';
 /** Look of the admin side menu. Expanded / collapsed is a per-device choice made with the collapse icon, not a setting. */
 export type AdminMenuDesign = 'glide' | 'beam' | 'spotlight';
 export interface AppSettings {
+  /** Design of the creation steps (Admin > Creation steps, see lib/wizardDesigns.ts). Missing = 'journey'. */
+  wizardDesign?: WizardDesign;
   /** Master switches for push notifications, independent of each other (on unless false). */
   notifyAdmins?: boolean;
   notifyUsers?: boolean;

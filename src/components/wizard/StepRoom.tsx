@@ -9,14 +9,14 @@ import { Txt } from '@/components/ui/Txt';
 import type { Group } from '@/data/types';
 
 /** Room type grid: icon OR image, per the admin's `displayMode`. Supports the NEW ribbon. */
-export function StepRoom({ group, value, onChange }: { group: Group; value?: string; onChange: (id: string) => void }) {
+export function StepRoom({ group, value, onChange, titled = true }: { titled?: boolean; group: Group; value?: string; onChange: (id: string) => void }) {
   const { t, rtl } = useT();
   const L = useL();
   const rooms = useStore((s) => s.roomTypes);
   const list = sorted(rooms).filter((r) => r.visible && r.group === group);
   return (
     <View>
-      <Txt className="text-[16px] font-bold mb-3">{t('wizard.roomTitle')}</Txt>
+      {titled ? <Txt className="text-[16px] font-bold mb-3">{t('wizard.roomTitle')}</Txt> : null}
       <GridSelector items={list} cols={{ m: 2, t: 3, d: 4 }} gap={10} renderItem={(r) => {
         const on = value === r.id;
         return (
