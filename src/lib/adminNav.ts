@@ -36,6 +36,7 @@ export const ADMIN_GROUPS: NavGroup[] = [
     { key: 'theme', icon: 'palette-outline', href: '/admin/theme' },
     { key: 'interface', icon: 'page-layout-footer', href: '/admin/interface' },
     { key: 'layouts', icon: 'view-dashboard-variant-outline', href: '/admin/layouts' },
+    { key: 'wizard', icon: 'stairs', href: '/admin/wizard' },
     { key: 'studio', icon: 'motion-play-outline', href: '/admin/studio' },
     { key: 'performance', icon: 'speedometer', href: '/admin/performance' },
     { key: 'backup', icon: 'backup-restore', href: '/admin/backup' },

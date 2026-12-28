@@ -97,6 +97,7 @@
     "check:history": "sucrase-node scripts/check-history.ts",
     "check:leave": "sucrase-node scripts/check-leave.ts",
     "check:credits": "sucrase-node scripts/check-credits.ts",
+    "check:wizard": "sucrase-node scripts/check-wizard.ts",
     "check:layouts": "sucrase-node scripts/check-layouts.ts",
     "check:settings": "sucrase-node scripts/check-settings.ts",
     "check:settings:browser": "node scripts/check-settings-browser.js",

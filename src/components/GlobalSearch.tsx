@@ -26,6 +26,8 @@ export function GlobalSearch() {
   const session = useLocal((s) => s.adminSession);
   const isAdmin = useIsAdmin();
   const enabled = useStore((s) => admin ? s.doc.settings.adminSearchEnabled !== false : s.doc.settings.appSearchEnabled !== false);
+  // The creation flow is focused: the floating button would sit on top of the choices.
+  if (!admin && (path.startsWith('/tool/') || path === '/lead')) return null;
   if (!enabled || (admin && (!session || !isAdmin))) return null;
   return <SearchControl key={admin ? 'admin' : 'app'} admin={admin} />;
 }

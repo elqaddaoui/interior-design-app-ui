@@ -34,7 +34,7 @@ const HANDOFF_MS = 60000;
 // What a store theme carries. Everything else (clients, requests, chats, admins, settings with secrets, AI models and their keys) never leaves the tenant.
 const UI_COLLS = ['tabs', 'tools', 'roomTypes', 'styles', 'palettes', 'sections', 'categories', 'inspirations', 'plans'];
 const UI_DOCS = ['branding', 'theme'];
-const UI_SETTINGS = ['toolCards', 'homeTabsVisible', 'homeShowAll', 'userNavStyle', 'layouts', 'adminMenuDesign', 'adminMenuAnim', 'arabicFont', 'frenchFont', 'galleryLayout',
+const UI_SETTINGS = ['toolCards', 'homeTabsVisible', 'homeShowAll', 'userNavStyle', 'layouts', 'wizardDesign', 'wizardHidden', 'wizardAutoNext', 'adminMenuDesign', 'adminMenuAnim', 'arabicFont', 'frenchFont', 'galleryLayout',
   'loaderEnabled', 'loaderStyle', 'loaderColor', 'loaderCustomUri', 'loaderCustomAnim', 'loaderDelayMs', 'modeChoice', 'waChat'];
 const MEDIA_REF = /\/api\/media\/([a-f0-9]{32})\.([a-z0-9]+)/g;
 const MAX_SNAPSHOT = 6 * 1024 * 1024;

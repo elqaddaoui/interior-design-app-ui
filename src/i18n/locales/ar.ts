@@ -305,6 +305,7 @@ const ar: Dict = {
       performance: 'الأداء',
       backup: 'النسخ الاحتياطي',
       studio: 'استوديو الحركة',
+      wizard: 'خطوات الإنشاء',
       layouts: 'تخطيطات الصفحات',
       settingsMap: 'خريطة الإعدادات',
       chats: 'المحادثات',
