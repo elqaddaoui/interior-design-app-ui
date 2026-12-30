@@ -10,7 +10,7 @@ import { useBp } from '@/hooks/useBp';
 import { useDraftDoc } from '@/hooks/useDraftDoc';
 import { useT } from '@/i18n';
 import { FX_IDS, TIERS, TIER_ORDER, availToStored, resolveAvail, tierState, toggleTier, type FxAvail, type Tier } from '@/lib/toolCardFx';
-import { deviceFacts, resetLowEnd, useDeviceClass } from '@/lib/toolCardPerf';
+import { deviceFactsText, resetLowEnd, useDeviceClass } from '@/lib/toolCardPerf';
 import { patchGlobal } from '@/lib/toolCards';
 import { useStore } from '@/store/useStore';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -34,8 +34,9 @@ export function AvailabilityModal({ images, onClose }: { images: string[]; onClo
   const device = useDeviceClass();
   const lowEnd = device.low;
   const reason = device.reason;
-  const facts = deviceFacts();
-  const factsText = [facts.platform, facts.memoryGB != null ? `${facts.memoryGB} GB` : null, facts.cores != null ? `${facts.cores} cores` : null, facts.api != null ? `API ${facts.api}` : null].filter(Boolean).join(' · ');
+  const factsText = deviceFactsText();
+  const auto = avail.auto !== false;
+  const setAuto = (on: boolean) => settings.patch({ toolCards: patchGlobal(useStore.getState().doc.settings.toolCards, { fxLowMode: on ? undefined : 'manual' }) });
 
   /** Writes a new availability into the shared store (live), keeping the other global settings (height, text zone). */
   const apply = useCallback((next: FxAvail) => settings.patch({ toolCards: patchGlobal(useStore.getState().doc.settings.toolCards, availToStored(next)) }), [settings]);
@@ -45,7 +46,7 @@ export function AvailabilityModal({ images, onClose }: { images: string[]; onClo
     if (on) set.add(id); else set.delete(id);
     // Turning an effect off everywhere also removes its low-end permission (it can no longer play at all).
     if (key === 'enabled' && !on) low.delete(id);
-    apply({ enabled, lowEnd: low });
+    apply({ ...avail, enabled, lowEnd: low });
   };
   /** A tier checkbox turns every effect of its tier on (none / some) or off (all); see toggleTier. */
   const tapTier = (tier: Tier) => apply(toggleTier(tier, avail));
@@ -80,8 +81,8 @@ export function AvailabilityModal({ images, onClose }: { images: string[]; onClo
             <Toggle testID={`avail-en-${id}`} label={`${t('tc.enabledSw')} ${t(`tc.fx.${id}`)}`} value={on} onValueChange={(v) => edit(id, 'enabled', v)} />
             <Txt className="text-[12px] flex-1" numberOfLines={2}>{t('tc.enabledSw')}</Txt>
           </View>
-          <View className="flex-row items-center gap-2 flex-1" style={{ opacity: on ? 1 : 0.4 }}>
-            <Toggle testID={`avail-low-${id}`} label={`${t('tc.lowEndSw')} ${t(`tc.fx.${id}`)}`} value={on && avail.lowEnd.has(id)} disabled={!on} onValueChange={(v) => edit(id, 'lowEnd', v)} />
+          <View className="flex-row items-center gap-2 flex-1" style={{ opacity: on && !auto ? 1 : 0.4 }}>
+            <Toggle testID={`avail-low-${id}`} label={`${t('tc.lowEndSw')} ${t(`tc.fx.${id}`)}`} value={on && (auto || avail.lowEnd.has(id))} disabled={!on || auto} onValueChange={(v) => edit(id, 'lowEnd', v)} />
             <Txt className="text-[12px] flex-1" numberOfLines={2}>{t('tc.lowEndSw')}</Txt>
           </View>
         </View>
@@ -135,10 +136,17 @@ export function AvailabilityModal({ images, onClose }: { images: string[]; onClo
             </View>
             <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 12, paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
               <Txt className="text-muted text-[12px] mb-2">{t('tc.availIntro')}</Txt>
+              <View className="rounded-xl bg-surface2 px-3 py-2 mb-3 flex-row items-center gap-3">
+                <Toggle testID="avail-auto" label={t('tc.autoLow')} value={auto} onValueChange={setAuto} />
+                <View className="flex-1">
+                  <Txt className="text-[13.5px] font-extrabold">{t('tc.autoLow')}</Txt>
+                  <Txt className="text-muted text-[12px]">{t(auto ? 'tc.autoLowOn' : 'tc.autoLowOff')}</Txt>
+                </View>
+              </View>
               <View className="flex-row items-center gap-2 mb-3 flex-wrap">
                 <Icon name={lowEnd ? 'speedometer-slow' : 'speedometer'} size={18} tone={lowEnd ? 'danger' : 'muted'} />
                 <Txt testID="avail-device" className="text-[12px] flex-1">{lowEnd ? t('tc.devLow', { why: reason ? t(`tc.why.${reason}`) : '' }) : t('tc.devOk')}</Txt>
-                {device.measured !== 'unknown' ? <Button testID="avail-reset-detection" size="sm" variant="soft" title={t('tc.resetDetection')} onPress={resetLowEnd} /> : null}
+                {device.measured !== 'unknown' || factsText.includes('CPU') ? <Button testID="avail-reset-detection" size="sm" variant="soft" title={t('tc.resetDetection')} onPress={resetLowEnd} /> : null}
               </View>
               <Txt testID="avail-device-facts" className="text-muted text-[11px] mb-3">{factsText}{device.measured !== 'unknown' ? ` · ${t(`tc.measured.${device.measured}`)}` : ''}</Txt>
               <View className="rounded-xl px-3 py-2 mb-2 flex-row items-center gap-2" style={{ backgroundColor: colors.surface2 }}>

@@ -1,16 +1,20 @@
 import React from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
-import Animated, { Easing, cancelAnimation, runOnJS, interpolate, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withSpring, withTiming, Extrapolation, type SharedValue } from 'react-native-reanimated';
+import Animated, { Easing, cancelAnimation, runOnJS, interpolate, useAnimatedStyle, useSharedValue, withSpring, withTiming, Extrapolation, type SharedValue } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { Media, Tool } from '@/data/types';
 import { MediaView } from '@/components/ui/MediaView';
 import { Icon } from '@/components/ui/Icon';
 import { useDeviceClass } from '@/lib/toolCardPerf';
+import { Loop } from '@/components/ui/Loop';
 import { isRtl, useLang } from '@/i18n';
 import { slideshowImages } from '@/lib/toolCards';
 
-/** The motion kit of the "wow" layouts: 3D coverflow, tilt, float, aurora, story bars. Every effect stops on a low-end device / reduce-motion. */
+/**
+ * The motion kit of the "wow" layouts: 3D coverflow, tilt, float, aurora, story bars. Every effect plays on every device (endless loops run on the
+ * compositor, see ui/Loop); only the reduce-motion preference and the admin's previews keep them still.
+ */
 const web = Platform.OS === 'web';
 /** A blur that works on web (CSS) and native (RN filter). */
 export const blur = (px: number) => (web ? { filter: `blur(${px}px)` } : { filter: [{ blur: px }] }) as object;
@@ -19,11 +23,11 @@ export const blur = (px: number) => (web ? { filter: `blur(${px}px)` } : { filte
 const PreviewCtx = React.createContext(false);
 export const PreviewProvider = PreviewCtx.Provider;
 export const usePreview = () => React.useContext(PreviewCtx);
-/** False on a low-end device, with reduced motion, or inside an admin preview: layouts then show a calm, still version of themselves. */
+/** False with reduced motion or inside an admin preview: layouts then show a calm, still version of themselves. */
 export function useMotion() {
-  const low = useDeviceClass().low;
+  const calm = useDeviceClass().reason === 'reduceMotion';
   const preview = usePreview();
-  return !low && !preview;
+  return !calm && !preview;
 }
 export const useSign = () => (isRtl(useLang((s) => s.lang)) ? -1 : 1);
 
@@ -40,15 +44,9 @@ export const Poster = ({ tool, style, priority, onReady }: { tool: Tool; style?:
 /** Idle levitation: the child drifts up and down slowly; `i` staggers neighbours so they never move in step. */
 export function Float({ i = 0, amp = 5, children }: { i?: number; amp?: number; children: React.ReactNode }) {
   const on = useMotion();
-  const y = useSharedValue(0);
-  React.useEffect(() => {
-    if (!on) return;
-    const d = 2300 + (i % 4) * 400;
-    y.set(withDelay((i % 5) * 220, withRepeat(withSequence(withTiming(-amp, { duration: d, easing: Easing.inOut(Easing.sin) }), withTiming(amp, { duration: d, easing: Easing.inOut(Easing.sin) })), -1, true)));
-    return () => cancelAnimation(y);
-  }, [on, i, amp, y]);
-  const a = useAnimatedStyle(() => ({ transform: [{ translateY: y.get() }] }));
-  return <Animated.View style={a}>{children}</Animated.View>;
+  return (
+    <Loop on={on} rest={{ at: 0, y: 0 }} frames={[{ at: 0, y: -amp }, { at: 1, y: amp }]} duration={2300 + (i % 4) * 400} delay={(i % 5) * 220} alternate>{children}</Loop>
+  );
 }
 
 /** Pointer tilt with a light that follows the cursor (web with a mouse; on touch screens the child simply stays flat). */
@@ -81,15 +79,17 @@ export function Tilt({ children, radius = 20, max = 9 }: { children: React.React
 /* ------------------------------ Aurora ------------------------------ */
 function Blob({ color, size, x, y, i }: { color: string; size: number; x: string; y: string; i: number }) {
   const on = useMotion();
-  const p = useSharedValue(0);
-  React.useEffect(() => {
-    if (!on) return;
-    p.set(withDelay(i * 700, withRepeat(withTiming(1, { duration: 9000 + i * 2500, easing: Easing.inOut(Easing.sin) }), -1, true)));
-    return () => cancelAnimation(p);
-  }, [on, i, p]);
-  const a = useAnimatedStyle(() => ({ transform: [{ translateX: interpolate(p.get(), [0, 1], [-size * 0.18, size * 0.18]) }, { translateY: interpolate(p.get(), [0, 1], [size * 0.12, -size * 0.14]) }, { scale: interpolate(p.get(), [0, 1], [0.92, 1.14]) }] }));
-  const soft = blur(web ? 70 : 48);
-  return <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: x, top: y, width: size, height: size, borderRadius: size, backgroundColor: color, opacity: web ? 0.62 : 0.4, ...soft } as any, a]} />;
+  // Web: a radial gradient looks like a blurred disc and costs nothing to move (a 70 px blur filter has to be re-rasterised by weak GPUs).
+  const soft = web
+    ? { backgroundImage: `radial-gradient(closest-side, ${color}, ${color}00)`, width: size * 1.4, height: size * 1.4, marginLeft: -size * 0.2, marginTop: -size * 0.2 }
+    : { backgroundColor: color, width: size, height: size, borderRadius: size, ...blur(48) };
+  return (
+    <Loop
+      on={on} pointerEvents="none" duration={9000 + i * 2500} delay={i * 700} alternate
+      frames={[{ at: 0, x: -size * 0.18, y: size * 0.12, scale: 0.92, opacity: web ? 0.62 : 0.4 }, { at: 1, x: size * 0.18, y: -size * 0.14, scale: 1.14, opacity: web ? 0.62 : 0.4 }]}
+      style={[{ position: 'absolute', left: x, top: y }, soft] as never}
+    />
+  );
 }
 /** Slow-drifting coloured light on a deep background: the "aurora" behind glass tiles. */
 export function Aurora({ primary, radius = 32, children, pad = 16 }: { primary: string; radius?: number; children: React.ReactNode; pad?: number }) {
@@ -118,8 +118,9 @@ function Bar({ state, duration, run, paused, onDone }: { state: 'done' | 'now' |
     else if (!run) w.set(0.45);
     else if (!paused) w.set(withTiming(1, { duration: Math.max(1, duration * (1 - w.get())), easing: Easing.linear }, (fin) => { if (fin) runOnJS(finish)(); }));
   }, [state, duration, run, paused, w, finish]);
-  const a = useAnimatedStyle(() => ({ width: `${w.get() * 100}%` }));
-  return <View style={{ flex: 1, height: 3, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.32)', overflow: 'hidden' }}><Animated.View style={[{ height: 3, backgroundColor: '#fff' }, a]} /></View>;
+  const a = useAnimatedStyle(() => ({ transform: [{ scaleX: w.get() }] }));
+  const rtl = useSign() === -1;
+  return <View style={{ flex: 1, height: 3, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.32)', overflow: 'hidden' }}><Animated.View style={[{ height: 3, width: '100%', backgroundColor: '#fff', transformOrigin: rtl ? '100% 50%' : '0% 50%' }, a]} /></View>;
 }
 /** Instagram-style progress bars: the ones before `index` are full, the current one fills over `duration` (then calls `onDone`) and freezes while `paused`. */
 export function StoryBars({ count, index, duration, run, paused = false, onDone }: { count: number; index: number; duration: number; run: boolean; paused?: boolean; onDone?: () => void }) {

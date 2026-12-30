@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PixelRatio, View } from 'react-native';
-import { FX, TR_BASE, hasExtras, makeCfg, verdictOf, type Verdict } from '@/lib/toolCardFx';
+import { FX, hasExtras, makeCfg, trSeconds, verdictOf, type Verdict } from '@/lib/toolCardFx';
+import { useDeviceClass } from '@/lib/toolCardPerf';
 import { useT } from '@/i18n';
 import { useTheme } from '@/theme/ThemeProvider';
 import { RevealStack } from '@/components/toolcard/RevealStack';
@@ -28,6 +29,7 @@ export function BenchStage({ effect, images, onProgress, onDone }: {
   const { colors } = useTheme();
   const drv = useTransition();
   const pr = PixelRatio.get();
+  const tier = useDeviceClass().tier;
   const W = PixelRatio.roundToNearestPixel(BOX.w), H = PixelRatio.roundToNearestPixel(BOX.h);
   const def = FX[effect] ?? FX[0];
   const cfg = useMemo(() => makeCfg(def, rtl), [def, rtl]);
@@ -50,7 +52,7 @@ export function BenchStage({ effect, images, onProgress, onDone }: {
     a.run += 1;
     cb.current.onProgress(a.run);
     setRunning(true);
-    drv.play(Math.round(TR_BASE * 1000), (s: PlayStats) => {
+    drv.play(Math.round(trSeconds(effect, 1) * 1000), (s: PlayStats) => {
       if (!a.alive) return;
       a.frames += s.frames; a.sumMs += s.sumMs; a.dropped += s.dropped;
       setRunning(false);
@@ -59,7 +61,7 @@ export function BenchStage({ effect, images, onProgress, onDone }: {
       const avgMs = a.frames ? a.sumMs / a.frames : 0;
       cb.current.onDone({ avgMs, dropped: a.dropped, frames: a.frames, verdict: verdictOf(avgMs, a.frames ? a.dropped / a.frames : 0) });
     });
-  }, [drv]);
+  }, [drv, effect]);
 
   useEffect(() => { again.current = next; }, [next]);
 
@@ -75,7 +77,7 @@ export function BenchStage({ effect, images, onProgress, onDone }: {
   return (
     <View testID={`bench-stage-${effect}`} style={{ width: W, height: H, alignSelf: 'center', borderRadius: 12, overflow: 'hidden' }}>
       <RevealStack W={W} H={H} pr={pr} v={drv.v} uris={uris} cfgs={[cfg, cfg]} back={back} raster={running} extra={hasExtras(def) ? { def, cfg } : null}
-        accent={colors.primary} onLoad={onLoad} onError={onError} />
+        accent={colors.primary} onLoad={onLoad} onError={onError} quality={tier} />
     </View>
   );
 }

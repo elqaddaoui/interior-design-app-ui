@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { PixelRatio, Pressable, View } from 'react-native';
-import { FADE_CFG, FX, FX_FADE, TR_BASE, hasExtras, makeCfg, type Cfg, type FxDef } from '@/lib/toolCardFx';
+import { FADE_CFG, FX, FX_FADE, hasExtras, makeCfg, trSeconds, type Cfg, type FxDef } from '@/lib/toolCardFx';
+import { useDeviceClass } from '@/lib/toolCardPerf';
 import { overrideFor, studioHasExtras, studioKey, type StudioStyle } from '@/lib/fxStudio';
 import { RevealStack } from '@/components/toolcard/RevealStack';
 import { useTransition } from '@/components/toolcard/useTransition';
@@ -25,6 +26,7 @@ export function StudioStage({ style, effect, rtl, speed, lowEnd, images, height,
   const { colors } = useTheme();
   const drv = useTransition();
   const pr = PixelRatio.get();
+  const tier = useDeviceClass().tier;
   const [box, setBox] = useState(0);
   const W = PixelRatio.roundToNearestPixel(box), H = PixelRatio.roundToNearestPixel(height);
   const [cfgs, setCfgs] = useState<Pair<Cfg>>([FADE_CFG, FADE_CFG]);
@@ -54,15 +56,14 @@ export function StudioStage({ style, effect, rtl, speed, lowEnd, images, height,
     const def = FX[p.effect] ?? FX[FX_FADE];
     const st = p.style;
     const ov = st ? overrideFor(st, def, s.cursor) : null;
-    if (ov && p.lowEnd) { ov.zi = 0; ov.zo = 0; ov.pu = 0; }
     const cfg = makeCfg(def, p.rtl, ov);
     const b = s.b;
     drv.configure(b, cfg);
     setCfgs((old) => (b === 0 ? [cfg, old[1]] : [old[0], cfg]));
     setBack(b);
     const cdef: FxDef = st ? { ...def, extra: st.bar.mode === 'effect' ? def.extra : 'none', deco: st.els.mode === 'effect' ? def.deco : undefined } : def;
-    setExtra(!p.lowEnd && hasExtras(cdef) ? { def: cdef, cfg } : null);
-    setNow(!p.lowEnd && st && studioHasExtras(st) ? { def, cfg, style: st } : null);
+    setExtra(hasExtras(cdef) ? { def: cdef, cfg } : null);
+    setNow(st && studioHasExtras(st) ? { def, cfg, style: st } : null);
   }, [drv]);
 
   const onDone = useCallback(() => {
@@ -84,7 +85,7 @@ export function StudioStage({ style, effect, rtl, speed, lowEnd, images, height,
     prepare();
     s.running = true; setRunning(true);
     s.mode = 'playing'; setMode('playing');
-    drv.play(Math.round((TR_BASE / p.speed) * 1000), onDone, from);
+    drv.play(Math.round(trSeconds(p.effect, p.speed) * 1000), onDone, from);
   }, [drv, prepare, onDone]);
   useLayoutEffect(() => { again.current = start; }, [start]);
 
@@ -133,7 +134,7 @@ export function StudioStage({ style, effect, rtl, speed, lowEnd, images, height,
       <View onLayout={(e) => setBox(e.nativeEvent.layout.width)} style={{ width: '100%' }}>
         <View testID="st-stage" style={{ width: W || '100%', height: H, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.surface2, alignSelf: 'center' }}>
           {W > 0 ? (
-            <RevealStack W={W} H={H} pr={pr} v={drv.v} uris={imgs} cfgs={cfgs} back={back} raster={running} extra={extra} studio={now} accent={accent} onLoad={onLoad} onError={onError} />
+            <RevealStack W={W} H={H} pr={pr} v={drv.v} uris={imgs} cfgs={cfgs} back={back} raster={running} extra={extra} studio={now} accent={accent} onLoad={onLoad} onError={onError} quality={lowEnd ? 'low' : tier} />
           ) : null}
         </View>
       </View>

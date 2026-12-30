@@ -12,7 +12,7 @@
  *   tint    colour wash over the photo  solid or 3-stop gradient, angle, amount, when it peaks
  *   force   one main transition for every card
  */
-import { MIN_SCALE, ease, farCorners, decoAt, wipeR, type Badge, type Cfg, type CfgOverride, type Deco, type FxDef, type Path, type Shape } from './toolCardFx';
+import { FX_MAX, MIN_SCALE, ease, farCorners, decoAt, wipeEdge, type Badge, type Cfg, type CfgOverride, type Deco, type FxDef, type Path, type Shape } from './toolCardFx';
 import { hash } from './cardVideoPlan';
 import type { SavedPreset } from '../data/types';
 
@@ -96,7 +96,7 @@ export interface StudioMotion {
 
 export interface StudioStyle {
   v: 1;
-  /** 0 = every card keeps its own transitions; 1-60 = this transition on every card. */
+  /** 0 = every card keeps its own transitions; 1-75 = this transition on every card. */
   force: number;
   /** '' = the theme's accent colour. */
   accent: string;
@@ -291,8 +291,7 @@ const cl = (v: number) => {
 function edgeAt(c: Cfg, W: number, H: number, p: number) {
   'worklet';
   const q = ease(c.e, cl(p), c.ep);
-  const R = wipeR(W, H);
-  const dist = -R + 2 * R * q;
+  const dist = wipeEdge(c, W, H, q);
   const a = (c.a1 * Math.PI) / 180;
   const dx = Math.cos(a), dy = Math.sin(a);
   return { x: Math.round(W / 2) + dx * dist, y: Math.round(H / 2) + dy * dist, dx, dy, along: Math.abs(dx) * W + Math.abs(dy) * H, across: Math.abs(dy) * W + Math.abs(dx) * H, q };
@@ -551,7 +550,7 @@ export function cleanSavedPresets(raw: unknown): SavedPreset[] {
     const name = typeof r.name === 'string' ? r.name.trim().slice(0, 60) : '';
     if (!name) continue;
     seen.add(r.id);
-    out.push({ id: r.id, name, fx: Number.isInteger(r.fx) && (r.fx as number) >= 0 && (r.fx as number) <= 60 ? (r.fx as number) : 0, style: cleanStudio(r.style), at: typeof r.at === 'number' && Number.isFinite(r.at) ? r.at : 0 });
+    out.push({ id: r.id, name, fx: Number.isInteger(r.fx) && (r.fx as number) >= 0 && (r.fx as number) <= FX_MAX ? (r.fx as number) : 0, style: cleanStudio(r.style), at: typeof r.at === 'number' && Number.isFinite(r.at) ? r.at : 0 });
   }
   return out.sort((a, b) => b.at - a.at).slice(0, MAX_SAVED);
 }

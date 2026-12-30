@@ -40,8 +40,8 @@ async function run(lang, count, fx, ms = 9000) {
       const cr = card.getBoundingClientRect();
       let visible = 0;
       for (const im of list) {
-        // opacity of the layer container = nearest ancestor with an inline opacity
-        let n = im, op = 1; while (n && n !== card) { const o = n.style && n.style.opacity; if (o !== '' && o !== undefined) { op = parseFloat(o); break; } n = n.parentElement; }
+        // RENDERED opacity (compositor animations included, which never show in the inline style): product over the ancestors.
+        let n = im, op = 1; while (n && n !== card) { op *= parseFloat(getComputedStyle(n).opacity); n = n.parentElement; }
         const src = im.currentSrc || im.src;
         if (lastSrc.has(im) && lastSrc.get(im) !== src && op > 0) out.srcChangedVisible++;
         if (op > 0.001) visible++;

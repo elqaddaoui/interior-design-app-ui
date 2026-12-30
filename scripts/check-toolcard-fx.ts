@@ -7,14 +7,14 @@
  *   3. the counter-scale never exceeds 5x; the effect resolution (disabled / low-end fallbacks) follows the rules.
  */
 import { TIER_ORDER, tierState, toggleTier } from '../src/lib/toolCardFx';
-import { SPEED_MAX, SPEED_MIN, HOLD_MAX, HOLD_MIN, FX, FX_FADE, FX_IDS, TIERS, DEFAULT_ENABLED, DEFAULT_LOW_END, cropToRatio, effectiveEffect, decoAt, decoCount, farCorners, hasExtras, layerFrame, layerGeometry, makeCfg, nearestSafe, resolveAvail, verdictOf, ease, type Cfg } from '../src/lib/toolCardFx';
+import { SPEED_MAX, SPEED_MIN, HOLD_MAX, HOLD_MIN, TR_BASE, auraEnvelope, auraShift, featherPx, haloCount, haloFrame, trSeconds, FX, FX_FADE, FX_IDS, TIERS, DEFAULT_ENABLED, DEFAULT_LOW_END, cropToRatio, effectiveEffect, decoAt, decoCount, farCorners, hasExtras, layerFrame, layerGeometry, makeCfg, nearestSafe, resolveAvail, verdictOf, ease, type Cfg } from '../src/lib/toolCardFx';
 
 import { planTimeline, frames, videoSize, videoSignature, videoStatus, shouldPlayVideo, VIDEO_QUALITIES, VIDEO_QUALITY_ORDER, VIDEO_QUALITY_DEFAULT, cleanVideoQuality, qualityPreset, cleanAdvanced, advancedKey, resolveRender, realWidth, estimateVideo, sharpestWidth, presetBitrate } from '../src/lib/cardVideoPlan';
 import { fitSide, fallbackFormat, alreadyOptimized, isRasterToOptimize, dataUrlMime, PRESETS } from '../src/lib/imageOptimizeCore';
 import { resolveFx, resolveGlobal, cleanFx, cardEffectList, effectiveStudio, patchGlobal, studioKeyOf } from '../src/lib/toolCards';
 import { DEFAULT_STUDIO, PRESETS as STUDIO_PRESETS, LIBRARY, LIB_CATS, cleanSavedPresets, makeSavedPreset, activeStudio, cleanStudio, exportStudio, importStudio, isDefaultStudio, overrideFor, pieceAt, randomStudio, rnd, studioHasExtras, studioMoves, studioPiece, studioPieceCount, studioSig, followDeco, tintAlpha, barAlpha, barSegments, EASE_KEYS, type StudioStyle } from '../src/lib/fxStudio';
 import { backMotion, frontMotion, motionTransform } from '../src/lib/toolCardFx';
-import { EVIDENCE_TTL_MS, JANKY_AVG_MS, WARMUP_FRAMES, addOutcome, classifyDevice, judgeTransition, measuredVerdict, shouldRecord, type DeviceSignals, type Evidence } from '../src/lib/deviceTier';
+import { EVIDENCE_TTL_MS, JANKY_AVG_MS, WARMUP_FRAMES, addOutcome, classifyDevice, gpuClass, judgeTransition, measuredVerdict, shouldRecord, type DeviceSignals, type Evidence } from '../src/lib/deviceTier';
 
 /** Tiny strict assertions (the project has no Node typings, so `node:assert` is not imported). */
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -91,15 +91,15 @@ for (const [W, H] of SIZES) for (const pr of [1, 2, 2.75, 3]) for (const rtl of 
   const sm = mul(T(geo.box.left, geo.box.top), matrixOf(start.ct as any[], bo.x, bo.y));
   if (cfg.k === 1) for (const [x, y] of [[0, 0], [W, 0], [0, H], [W, H]]) { const l = inv(sm, x, y); assert(!(l.x >= 0 && l.x <= bw && l.y >= 0 && l.y <= bh), `fx ${id} ${W}x${H} rtl=${rtl}: START shows corner (${x},${y})`); }
 }
-console.log(`photo stays pixel-aligned: ${checked} frames checked (${SIZES.length} sizes x 4 pixel ratios x LTR/RTL x 61 effects)`);
+console.log(`photo stays pixel-aligned: ${checked} frames checked (${SIZES.length} sizes x 4 pixel ratios x LTR/RTL x ${FX_IDS.length + 1} effects)`);
 
-// Catalogue: tiers partition the 60 effects and match the specified defaults.
+// Catalogue: tiers partition the 75 effects and match the specified defaults.
 assert.deepEqual([...TIERS.safe, ...TIERS.medium, ...TIERS.heavy, ...TIERS.creative].sort((a, b) => a - b), FX_IDS);
 assert.deepEqual(TIERS.safe, [1, 2, 3, 4, 8, 9, 10, 11, 14, 15, 16, 17, 18]);
 assert.deepEqual(TIERS.medium, [5, 6, 7, 12, 13, 19, 20, 21]);
 assert.deepEqual(TIERS.heavy, [22, 23, 24, 25, 26, 27, 28, 29, 30]);
-assert.deepEqual(TIERS.creative, Array.from({ length: 30 }, (_, i) => 31 + i));
-assert.equal(FX_IDS.length, 60);
+assert.deepEqual(TIERS.creative, Array.from({ length: 45 }, (_, i) => 31 + i));
+assert.equal(FX_IDS.length, 75);
 assert.deepEqual(DEFAULT_ENABLED, [...TIERS.safe, ...TIERS.medium].sort((a, b) => a - b));
 assert.deepEqual(DEFAULT_LOW_END, [...TIERS.safe].sort((a, b) => a - b));
 for (const [id, a] of [[1, 0], [2, 180], [3, 90], [4, -90], [5, 35], [6, -35], [7, 62], [8, 0], [9, 0], [10, 0], [11, 0], [12, 35], [13, 0], [14, 0], [15, 0]] as const) assert.equal(FX[id].angle, a, `fx ${id} angle`);
@@ -137,8 +137,8 @@ for (let kind = 0; kind <= 5; kind++) {
   assert.equal(ease(kind, 0), 0); assert.equal(ease(kind, 1), 1);
   for (let k = 1; k < 100; k++) { const v = ease(kind, k / 100); assert(Number.isFinite(v) && v > -0.01 && v <= 1.45, `ease ${kind} @${k / 100} = ${v}`); }
 }
-console.log('creative tier: 30 star-free effects visible, finite and pure');
-console.log('catalogue: 60 effects, tiers and defaults match the spec');
+console.log('creative tier: 45 star-free effects visible, finite and pure');
+console.log('catalogue: 75 effects, tiers and defaults match the spec');
 
 // RTL mirrors every horizontal direction.
 assert.equal(makeCfg(FX[1], true).a1, 180); assert.equal(makeCfg(FX[2], true).a1, 0);
@@ -151,7 +151,10 @@ console.log('rtl: angles and origins mirror');
 const def = resolveAvail(undefined);
 assert.equal(effectiveEffect(1, def, false), 1);
 assert.equal(effectiveEffect(22, def, false), nearestSafe(22, def), 'heavy is disabled by default -> nearest enabled Safe');
-assert.equal(effectiveEffect(5, def, true), FX_FADE, 'medium is not allowed on low-end -> cross-fade');
+assert.equal(def.auto, true, 'automatic low-end mode is the default');
+assert.equal(effectiveEffect(5, def, true), 5, 'automatic: a low-end device plays everything that is enabled');
+const manual = resolveAvail({ fxLowMode: 'manual' });
+assert.equal(effectiveEffect(5, manual, true), FX_FADE, 'manual: medium is not allowed on low-end -> cross-fade');
 assert.equal(effectiveEffect(5, def, false), 5);
 assert.equal(effectiveEffect(1, def, true), 1, 'safe is allowed on low-end');
 const none = { enabled: new Set<number>(), lowEnd: new Set<number>() };
@@ -371,7 +374,7 @@ console.log('device: hardware, preference and measurement rules ok');
     for (const rtl of [false, true]) {
       const a = makeCfg(FX[id], rtl), b = makeCfg(FX[id], rtl, {});
       assert.deepEqual(a, b, `fx ${id}: an empty override changes nothing`);
-      assert(a.zi === 0 && a.zo === 0 && a.pu === 0, `fx ${id}: no photo motion by default`);
+      assert(a.zi === (FX[id].zoom ?? 0) && a.zo === 0 && a.pu === 0, `fx ${id}: no photo motion except the effect's own zoom`);
     }
   }
   { const c = makeCfg(FX[1], false, { e: 6, ep: [0.1, 0.2, 0.3, 0.4], angle: 45, zi: 0.2, zo: 0.1, pu: 0.5 });
@@ -469,4 +472,48 @@ console.log('device: hardware, preference and measurement rules ok');
   assert.equal(dataUrlMime('data:image/PNG;base64,AAA'), 'image/png');
   for (const p of Object.values(PRESETS)) assert(p.maxSide >= 512 && p.quality > 0.5 && p.quality <= 1);
   console.log('images: optimiser rules ok');
+}
+
+// ---------------------------------------------------------------- soft edges, aura, automatic device classes
+{
+  const ai = FX_IDS.filter((id) => id > 60);
+  assert.equal(ai.length, 15);
+  for (const id of ai) {
+    const def = FX[id]; assert.equal(def.tier, 'creative'); assert(def.aura, `fx ${id} has its light`); assert(trSeconds(id, 1) > TR_BASE, `fx ${id} lasts longer`);
+    for (const rtl of [false, true]) {
+      const c = makeCfg(def, rtl);
+      // The picture has arrived at 45 % of the time; the light lingers and ends on exactly nothing.
+      if (def.soft) { assert.equal(ease(c.e, 0.45), 1); assert(ease(c.e, 0.2) > 0 && ease(c.e, 0.2) < 1); }
+      assert.equal(auraEnvelope(0), 0); assert.equal(auraEnvelope(1), 0); assert(auraEnvelope(0.5) > 0.9);
+      // The wash always covers the card: a box 2W wide shifted between -W and 0.
+      for (let k = 0; k <= 10; k++) { const x = auraShift(c, 360, k / 10); assert(x <= 1e-9 && x >= -360 - 1e-9, `fx ${id} wash covers the card`); }
+      if (!def.soft) continue;
+      assert(featherPx(c, 360, 220) > 0, `fx ${id} is feathered`);
+      for (const n of [4, 5, 7]) {
+        assert.equal(haloCount(def, n === 4 ? 'low' : n === 5 ? 'mid' : 'high'), n);
+        // Stacked see-through copies give an even ramp: coverage of the zone only reached by copies k..n is (n + 1 - k) / (n + 1).
+        for (let k = 1; k <= n; k++) { let through = 1; for (let j = k; j <= n; j++) through *= 1 - haloFrame(c, 360, 220, 2, 0.5, j, n).o; assert(Math.abs(1 - through - (n + 1 - k) / (n + 1)) < 1e-9, `fx ${id} ramp step ${k}/${n}`); }
+        for (let k = 1; k <= n; k++) {
+          assert.equal(haloFrame(c, 360, 220, 2, 0, k, n).o, 0, `fx ${id}: nothing before the start`); assert.equal(haloFrame(c, 360, 220, 2, 1, k, n).o, 0, `fx ${id}: nothing after the end`);
+          // The copy's photo gets the exact inverse of its window, so the picture never moves.
+          const f = haloFrame(c, 360, 220, 2, 0.4, k, n);
+          if (c.k === 1) { const t = f.ct[1] as { translateX: number }, i = f.it[0] as { translateX: number }; assert(Math.abs(t.translateX + i.translateX) < 1e-9); }
+          else { const t = f.ct[0] as { scaleX: number }, i = f.it[0] as { scaleX: number }; assert(Math.abs(t.scaleX * i.scaleX - 1) < 1e-9); }
+        }
+      }
+    }
+  }
+  assert.equal(haloCount(FX[1]), 0, 'sharp effects draw no copies');
+  console.log('ai reveals: 15 effects, even feathered ramp, aura ends clean');
+
+  const web = (o: Partial<DeviceSignals>) => classifyDevice(sig({ platform: 'web', memoryBytes: 8 * GB, cores: 8, apiLevel: null, is64bit: null, ...o }), 'unknown');
+  // Same cores and (capped) memory, very different phones: the probe and the GPU tell them apart.
+  assert.equal(web({ cpuScore: 70_000, gpu: 'Mali-G52 MC2' }).low, true); assert.equal(web({ cpuScore: 70_000 }).reason, 'cpu'); assert.equal(web({ cpuScore: 70_000 }).tier, 'low');
+  assert.equal(web({ cpuScore: 150_000, gpu: 'ANGLE (ARM, Mali-G57 MC2, OpenGL ES 3.2)' }).low, false); assert.equal(web({ cpuScore: 150_000, gpu: 'Mali-G57' }).tier, 'mid');
+  assert.equal(web({ cpuScore: 450_000, gpu: 'Adreno (TM) 750' }).tier, 'high'); assert.equal(web({ cpuScore: 450_000, gpu: 'Apple GPU', cores: 4, memoryBytes: null }).tier, 'high');
+  assert.equal(web({ cpuScore: 400_000, gpu: 'Adreno (TM) 308' }).reason, 'gpu');
+  assert.equal(web({ cpuScore: 450_000, gpu: 'Apple GPU', cores: 4, memoryBytes: 4 * GB }).low, false, 'measured fast beats coarse browser hints');
+  assert.equal(web({ cpuScore: null, gpu: null }).low, false, 'nothing measured and nothing listed: not condemned');
+  for (const [name, cls2] of [['Adreno (TM) 506', 'low'], ['Adreno (TM) 610', 'mid'], ['Mali-T830', 'low'], ['PowerVR Rogue GE8320', 'low'], ['Mali-G31', 'low'], ['Mali-G610', 'high'], ['Adreno (TM) 660', 'high'], ['Google SwiftShader', 'low'], ['Some Future GPU', null]] as const) assert.equal(gpuClass(name), cls2, name);
+  console.log('device: cpu probe and gpu classes separate budget phones from flagships');
 }

@@ -18,7 +18,7 @@ import { useCollectionDraft, useDraftDoc } from '@/hooks/useDraftDoc';
 import { useTheme } from '@/theme/ThemeProvider';
 import { FX_FADE } from '@/lib/toolCardFx';
 import { DEFAULT_STUDIO, accentOf, activeStudio, cleanSavedPresets, cleanStudio, cloneStudio, isDefaultStudio, makeSavedPreset, type StudioStyle } from '@/lib/fxStudio';
-import { deviceFacts, resetLowEnd, useDeviceClass } from '@/lib/toolCardPerf';
+import { deviceFactsText, resetLowEnd, useDeviceClass } from '@/lib/toolCardPerf';
 import { usePrefs } from '@/store/usePrefs';
 import { cardEffectList, cleanFx, availFromKey, availKey, mediaFx, patchGlobal, resolveGlobal, slideshowImages } from '@/lib/toolCards';
 import { toast } from '@/store/useToast';
@@ -60,8 +60,7 @@ function Studio({ appRtl }: { appRtl: boolean }) {
 
   const global = resolveGlobal(settings.draft.toolCards);
   const device = useDeviceClass();
-  const facts = deviceFacts();
-  const factsText = [facts.platform, facts.memoryGB != null ? `${facts.memoryGB} GB` : null, facts.cores != null ? `${facts.cores} cores` : null, facts.api != null ? `API ${facts.api}` : null].filter(Boolean).join(' · ');
+  const factsText = deviceFactsText();
   // The admin's own saved looks live in the admin's preferences (private to the admin, follow them to every device), not in the public settings.
   const adminPrefs = usePrefs((s) => s.admin);
   const savedRaw = adminPrefs?.studioPresets;

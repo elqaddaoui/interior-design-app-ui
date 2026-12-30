@@ -1,4 +1,4 @@
-import { backMotion, ease, frontMotion, layerFrame, layerGeometry, motionOrigin, type Cfg } from './toolCardFx';
+import { AURA_EDGE, AURA_TONES, AURA_WASH, auraBandWidth, auraEnvelope, auraShift, backMotion, ease, featherPx, frontMotion, haloFrame, layerFrame, layerGeometry, motionOrigin, wipePivot, wipeR, withAlpha, type Cfg, type FxDef, type LayerFrame } from './toolCardFx';
 import { frames, planTimeline, qualityPreset, presetBitrate, type RenderSettings } from './cardVideoPlan';
 import { apiBlob } from './backend';
 import { cfgFor, drawExtras } from './cardVideoExtras';
@@ -64,24 +64,15 @@ function drawCover(ctx: CanvasRenderingContext2D, img: ImageBitmap, W: number, H
   ctx.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
 }
 
-/**
- * Draws one frame of a transition: `front` fully, then `back` revealed through the effect's window.
- * Same maths as the live engine (lib/toolCardFx.ts): the window is the clipping container (rect or circle) moved by the container transform;
- * the photo inside has the exact inverse transform, so it never moves: drawing it untransformed inside the clip is the same picture.
- */
-function drawTransition(ctx: CanvasRenderingContext2D, front: ImageBitmap, back: ImageBitmap, cfg: Cfg, W: number, H: number, u: number) {
-  const q = ease(cfg.e, u, cfg.ep);
-  const o = motionOrigin(cfg, W, H);
-  // The covered photo keeps growing / is pushed while the incoming one covers it (Studio photo motion; identity without a style).
-  drawCover(ctx, front, W, H, frontMotion(cfg, W, H, q), o);
-  const f = layerFrame(cfg, W, H, 1, q);
-  if (f.o <= 0) return;
+/** Draws `back` through one clipping window: the effect's container (rect or circle) moved by the transform list `ct`, at opacity `alpha`. */
+function drawWindow(ctx: CanvasRenderingContext2D, back: ImageBitmap, cfg: Cfg, W: number, H: number, q: number, ct: LayerFrame['ct'], alpha: number) {
+  if (alpha <= 0) return;
   const g = layerGeometry(cfg, W, H).box as { left: number; top: number; width: number; height: number; borderRadius?: number; transformOrigin?: string };
   const [ox, oy] = String(g.transformOrigin ?? '50% 50%').split(' ').map((p, i) => (p.endsWith('%') ? (parseFloat(p) / 100) * (i ? g.height : g.width) : parseFloat(p)));
   ctx.save();
   // container transform about its origin (CSS order: the list is applied left to right)
   ctx.translate(g.left + ox, g.top + oy);
-  for (const t of f.ct as Record<string, number | string>[]) {
+  for (const t of ct as Record<string, number | string>[]) {
     if ('rotate' in t) ctx.rotate((parseFloat(String(t.rotate)) * Math.PI) / 180);
     else if ('translateX' in t) ctx.translate(Number(t.translateX), 0);
     else if ('scaleX' in t) ctx.scale(Number(t.scaleX), 1);
@@ -93,9 +84,60 @@ function drawTransition(ctx: CanvasRenderingContext2D, front: ImageBitmap, back:
   else ctx.rect(g.left, g.top, g.width, g.height);
   ctx.clip();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.globalAlpha = Math.min(1, Math.max(0, f.o));
-  drawCover(ctx, back, W, H, backMotion(cfg, q), o);
+  ctx.globalAlpha = Math.min(1, alpha);
+  drawCover(ctx, back, W, H, backMotion(cfg, q), motionOrigin(cfg, W, H));
   ctx.restore();
+}
+
+/** A video costs the phone nothing: the feathered edge is built with more steps than the live card uses. */
+const VIDEO_HALOS = 14;
+
+/** The iridescent light of an effect (canvas twin of AuraWash / AuraBand in components/toolcard/RevealStack.tsx). */
+function drawAura(ctx: CanvasRenderingContext2D, def: FxDef, cfg: Cfg, W: number, H: number, u: number) {
+  const aura = def.aura, env = auraEnvelope(u);
+  if (!aura || env <= 0) return;
+  const colors = AURA_TONES[aura.tone];
+  if (aura.mode !== 'edge') {
+    const x = auraShift(cfg, W, u);
+    const g = ctx.createLinearGradient(x, 0, x + 2 * W, 0.35 * H);
+    colors.forEach((c, i) => g.addColorStop(i / (colors.length - 1), c));
+    ctx.save();
+    ctx.globalAlpha = AURA_WASH * env; ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+  if (aura.mode !== 'wash' && cfg.k === 1) {
+    const R = wipeR(W, H), pivot = wipePivot(W, H);
+    const band = auraBandWidth(cfg, W, H), left = featherPx(cfg, W, H) / 2 - band / 2;
+    ctx.save();
+    ctx.translate(pivot.x, pivot.y);
+    for (const t of layerFrame(cfg, W, H, 1, ease(cfg.e, u, cfg.ep)).ct as Record<string, number | string>[]) {
+      if ('rotate' in t) ctx.rotate((parseFloat(String(t.rotate)) * Math.PI) / 180);
+      else if ('translateX' in t) ctx.translate(Number(t.translateX), 0);
+    }
+    const g = ctx.createLinearGradient(left, 0, left + band, 0);
+    [[0, 0], [0.55, 0], [0.95, 1], [0.55, 2], [0, 3]].forEach(([alpha, c], i) => g.addColorStop(i / 4, withAlpha(colors[c], alpha)));
+    ctx.globalAlpha = AURA_EDGE * env; ctx.fillStyle = g; ctx.fillRect(left, -R, band, 2 * R);
+    ctx.restore();
+  }
+}
+
+/**
+ * Draws one frame of a transition: `front` fully, then `back` revealed through the effect's window.
+ * Same maths as the live engine (lib/toolCardFx.ts): the window is the clipping container (rect or circle) moved by the container transform;
+ * the photo inside has the exact inverse transform, so it never moves: drawing it untransformed inside the clip is the same picture.
+ * The feathered edge (see-through copies) and the iridescent light are part of the transition itself, so they are always drawn.
+ */
+function drawTransition(ctx: CanvasRenderingContext2D, front: ImageBitmap, back: ImageBitmap, def: FxDef, cfg: Cfg, W: number, H: number, u: number) {
+  const q = ease(cfg.e, u, cfg.ep);
+  // The covered photo keeps growing / is pushed while the incoming one covers it (Studio photo motion; identity without a style).
+  drawCover(ctx, front, W, H, frontMotion(cfg, W, H, q), motionOrigin(cfg, W, H));
+  const f = layerFrame(cfg, W, H, 1, q);
+  drawWindow(ctx, back, cfg, W, H, q, f.ct, f.o);
+  if (cfg.sf > 0) for (let k = 1; k <= VIDEO_HALOS; k++) {
+    const h = haloFrame(cfg, W, H, 1, q, k, VIDEO_HALOS);
+    drawWindow(ctx, back, cfg, W, H, q, h.ct, h.o);
+  }
+  drawAura(ctx, def, cfg, W, H, u);
 }
 
 /** Lets the page paint (progress bar, other cards) between frames: the render is long but never freezes the admin. */
@@ -142,7 +184,7 @@ async function encodePass(o: RenderOptions, rs: RenderSettings, codec: Codec, ra
     else {
       // Number of the transition in the loop: the style's direction modes (alternate / random) depend on it, exactly like the live card.
       const { def, cfg } = cfgFor(f.seg.effect, o.rtl, studio ?? null, cursor(f.seg));
-      drawTransition(ctx, bitmaps[f.seg.from], bitmaps[f.seg.to], cfg, rs.width, rs.height, f.u);
+      drawTransition(ctx, bitmaps[f.seg.from], bitmaps[f.seg.to], def, cfg, rs.width, rs.height, f.u);
       // Optional: every animated element of the transition (edge line, knob, doors, ring, star badges ...) and the style's tint / bar / pieces, exactly like the live card.
       if (o.extras) drawExtras(ctx, def, cfg, rs.width, rs.height, f.u, o.accent ?? '#1D9E75', studio ?? null);
     }
@@ -255,7 +297,7 @@ export async function previewFrame(o: RenderOptions): Promise<FramePreview> {
     const canvas = document.createElement('canvas'); canvas.width = rs.width; canvas.height = rs.height;
     const ctx = canvas.getContext('2d', { alpha: false })!;
     const { def, cfg } = cfgFor(firstMove.effect, o.rtl, studio, 0);
-    drawTransition(ctx, bitmaps[0], bitmaps[1] ?? bitmaps[0], cfg, rs.width, rs.height, 0.5);
+    drawTransition(ctx, bitmaps[0], bitmaps[1] ?? bitmaps[0], def, cfg, rs.width, rs.height, 0.5);
     if (o.extras) drawExtras(ctx, def, cfg, rs.width, rs.height, 0.5, o.accent ?? '#1D9E75', studio);
     return { url: canvas.toDataURL('image/png'), width: rs.width, height: rs.height, clipBytes: 0, compressed: false };
   } finally { bitmaps.forEach((b) => b.close()); }

@@ -1,7 +1,8 @@
-/** Small motion pieces of the step designs: transform / opacity only, all switched off by `live={false}` (reduce motion, weak phone, hidden screen). */
+/** Small motion pieces of the step designs: transform / opacity only, all switched off by `live={false}` (reduce motion, hidden screen). */
 import React, { useEffect, useRef, useState } from 'react';
-import { View, type StyleProp, type ViewStyle } from 'react-native';
-import Animated, { Easing, cancelAnimation, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
+import { I18nManager, View, type StyleProp, type ViewStyle } from 'react-native';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
+import { Loop } from '@/components/ui/Loop';
 import { Txt } from '@/components/ui/Txt';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -29,23 +30,18 @@ export function Fill({ from, to, live, color, height = 6, track, delay = 0 }: { 
   const { colors } = useTheme();
   const v = useSharedValue(live ? from : to);
   useEffect(() => { v.value = live ? withDelay(delay, withTiming(to, { duration: 650, easing: Easing.out(Easing.cubic) })) : to; }, [to, live, delay, v]);
-  const s = useAnimatedStyle(() => ({ width: `${v.value * 100}%` }));
+  const rtl = I18nManager.isRTL || (typeof document !== 'undefined' && document.documentElement.dir === 'rtl');
+  const s = useAnimatedStyle(() => ({ transform: [{ scaleX: v.value }] }));
   return (
     <View style={{ height, borderRadius: height, backgroundColor: track ?? colors.line, overflow: 'hidden', flexDirection: 'row', alignSelf: 'stretch' }}>
-      <Animated.View style={[{ height, borderRadius: height, backgroundColor: color ?? colors.primary }, s]} />
+      <Animated.View style={[{ height, width: '100%', borderRadius: height, backgroundColor: color ?? colors.primary, transformOrigin: rtl ? '100% 50%' : '0% 50%' }, s]} />
     </View>
   );
 }
 
 /** Endless gentle breathing, for the one thing that should be noticed. */
 export function Pulse({ on, children, style, amount = 0.03 }: { on: boolean; children: React.ReactNode; style?: StyleProp<ViewStyle>; amount?: number }) {
-  const v = useSharedValue(0);
-  useEffect(() => {
-    if (on) v.value = withRepeat(withSequence(withTiming(1, { duration: 750 }), withTiming(0, { duration: 750 })), -1);
-    else { cancelAnimation(v); v.value = withTiming(0, { duration: 150 }); }
-  }, [on, v]);
-  const s = useAnimatedStyle(() => ({ transform: [{ scale: 1 + v.value * amount }] }));
-  return <Animated.View style={[style, s]}>{children}</Animated.View>;
+  return <Loop on={on} style={style} duration={750} alternate frames={[{ at: 0, scale: 1 }, { at: 1, scale: 1 + amount }]}>{children}</Loop>;
 }
 
 const PIECES = Array.from({ length: 16 }, (_, i) => {

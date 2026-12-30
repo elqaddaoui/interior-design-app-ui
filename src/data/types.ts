@@ -35,9 +35,11 @@ export interface ToolCardsGlobal {
   textZone?: 'top' | 'bottom';
   /** Text over the picture (gradient) or under / beside it; the same for every card. */
   textPlacement?: 'inside' | 'outside';
-  /** Transition availability (ids 1-60). Enabled = can be chosen and played anywhere; missing = Safe + Medium. */
+  /** Transition availability (ids 1-75). Enabled = can be chosen and played anywhere; missing = Safe + Medium. */
   fxEnabled?: number[];
-  /** Subset of the enabled ids that low-end devices may play (the others play the cross-fade); missing = Safe only. */
+  /** How low-end devices are treated: missing / 'auto' = they play everything (lighter rendering only); 'manual' = only `fxLowEnd`. */
+  fxLowMode?: 'auto' | 'manual';
+  /** Manual mode: subset of the enabled ids that low-end devices may play (the others play the cross-fade); missing = Safe only. */
   fxLowEnd?: number[];
   /** Pre-rendered card videos: 'lowEnd' (default) = only low-end phones play them, 'always' = every phone, 'off' = never (live animation only). */
   videoMode?: VideoMode;

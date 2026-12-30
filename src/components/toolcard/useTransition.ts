@@ -3,30 +3,15 @@ import { Easing, cancelAnimation, useFrameCallback, useSharedValue, withTiming }
 import { scheduleOnRN } from 'react-native-worklets';
 import { DROP_MS, FADE_CFG, SLOW_MS, type Cfg } from '@/lib/toolCardFx';
 import { WARMUP_FRAMES } from '@/lib/deviceTier';
+import type { FxValues, PlayStats } from './fxTypes';
 
-/** Frame statistics of one transition, measured on the UI thread (the first WARMUP_FRAMES frames are not counted). */
-export interface PlayStats { frames: number; sumMs: number; dropped: number; slow: number }
+export type { FxValues, PlayStats } from './fxTypes';
 
 /**
- * The shared values the animated styles read. ONLY plain shared values live here (never JS functions), so a worklet can capture the
- * whole object safely.
+ * The animation driver of one card (native; the web twin is useTransition.web.ts).
  *
- *  p        ONE progress value per card (0 -> 1, linear). Each effect shapes it with its own easing inside the animated styles.
- *  backIdx  index (0 / 1) of the layer that is currently BACK (the one that animates next).
- *  active   1 while a transition runs (the extras are visible only then).
- *  cfg0/1   per-layer effect configuration. A FRONT layer keeps the configuration it was revealed with, so its FULL state stays
- *           pixel-identical until it is hidden underneath; only the BACK layer is ever reconfigured.
- */
-export interface FxValues {
-  p: { value: number };
-  backIdx: { value: number };
-  active: { value: number };
-  cfg0: { value: Cfg };
-  cfg1: { value: Cfg };
-}
-
-/**
- * The animation driver of one card.
+ * One progress value `p` (0 -> 1, linear) per card; `backIdx` = which of the two layers is BACK; `active` = 1 while a transition runs;
+ * `cfg0/1` = per-layer effect configuration (a FRONT layer keeps the one it was revealed with; only the BACK layer is reconfigured).
  *
  * When p reaches 1 the UI thread, in that same frame, flips `backIdx`, resets p to 0 and clears `active`: the layer that has just covered
  * the other one is FRONT (it keeps the identical FULL state) and the old FRONT is BACK at START, which is invisible. No frame ever shows
