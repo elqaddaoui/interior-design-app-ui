@@ -80,13 +80,13 @@ export const patchGlobal = (stored: ToolCardsGlobal | undefined, patch: Partial<
  */
 export const availKey = (g?: ToolCardsGlobal): string => {
   const a = resolveAvail(g);
-  return `${[...a.enabled].sort((x, y) => x - y).join(',')}|${[...a.lowEnd].sort((x, y) => x - y).join(',')}`;
+  return `${[...a.enabled].sort((x, y) => x - y).join(',')}|${[...a.lowEnd].sort((x, y) => x - y).join(',')}|${a.auto ? 1 : 0}`;
 };
 /** Inverse of availKey. */
 export function availFromKey(key: string): FxAvail {
-  const [en, lo] = key.split('|');
+  const [en, lo, auto] = key.split('|');
   const ids = (s: string) => (s ? s.split(',').map(Number) : []);
-  return { enabled: new Set(ids(en)), lowEnd: new Set(ids(lo)) };
+  return { enabled: new Set(ids(en)), lowEnd: new Set(ids(lo)), auto: auto === '1' };
 }
 /** Keep the defaults reachable for callers that only import this module. */
 export { DEFAULT_ENABLED, DEFAULT_LOW_END };
@@ -131,7 +131,7 @@ export function cardEffectList(fx: ResolvedFx, avail: FxAvail, lowEnd: boolean, 
 }
 
 /** A forced transition counts as enabled (the admin chose it explicitly); the low-end permission stays what the admin set. */
-const forceAvail = (a: FxAvail, id: number): FxAvail => (a.enabled.has(id) ? a : { enabled: new Set([...a.enabled, id]), lowEnd: a.lowEnd });
+const forceAvail = (a: FxAvail, id: number): FxAvail => (a.enabled.has(id) ? a : { ...a, enabled: new Set([...a.enabled, id]) });
 
 /** Stored shape for a card: drops any legacy per-card height / text zone / text placement / pause (those are global or renamed) and undefined keys. */
 export function cleanFx(fx: ToolCardFx): ToolCardFx {

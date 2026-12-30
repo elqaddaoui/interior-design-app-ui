@@ -90,6 +90,7 @@
     "build:knowledge": "node scripts/build-knowledge.js",
     "check:knowledge": "node scripts/build-knowledge.js --check",
     "check:studio": "node scripts/check-studio-browser.js",
+    "check:cards:lowend": "node scripts/check-cards-lowend-browser.js",
     "check:voice": "sucrase-node scripts/check-voice-mime.ts",
     "check:icons": "python3 scripts/subset-icons.py --check",
     "check:brand": "sucrase-node scripts/check-brand.ts",

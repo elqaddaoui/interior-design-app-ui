@@ -8,7 +8,7 @@
  *   hold        a few identical frames (cheap to encode: they cost almost no bytes)
  *   transition  TR_BASE / speed seconds of real frames, the last one is exactly the new picture (u = 1)
  */
-import { TR_BASE } from './toolCardFx';
+import { trSeconds } from './toolCardFx';
 import type { VideoAdvanced, VideoQuality } from '../data/types';
 
 export const VIDEO_FPS = 30;
@@ -183,14 +183,16 @@ export interface Frame { /** timestamp and duration, seconds */ t: number; dur: 
 export function planTimeline(n: number, effects: number[], hold: number, speed: number, fps: number = VIDEO_FPS): Plan {
   const rate = Number.isFinite(fps) && fps >= 1 ? Math.min(120, Math.round(fps)) : VIDEO_FPS;
   if (n < 2 || effects.length === 0) return { segments: [], duration: 0, frames: 0, fps: rate };
-  const trFrames = Math.max(2, Math.round((TR_BASE / Math.max(0.1, speed)) * rate));
   const holdFrames = hold > 0 ? Math.max(1, Math.round(hold * HOLD_FPS)) : 0;
   const segments: Segment[] = [];
   let t = 0, frames = 0;
   for (let i = 0; i < n; i++) {
     if (holdFrames) { const d = holdFrames / HOLD_FPS; segments.push({ kind: 'hold', from: i, to: i, effect: -1, t0: t, t1: t + d, frames: holdFrames }); t += d; frames += holdFrames; }
+    // Each effect has its own length (the AI reveals let their light linger).
+    const effect = effects[i % effects.length];
+    const trFrames = Math.max(2, Math.round(trSeconds(effect, speed) * rate));
     const d = trFrames / rate;
-    segments.push({ kind: 'transition', from: i, to: (i + 1) % n, effect: effects[i % effects.length], t0: t, t1: t + d, frames: trFrames });
+    segments.push({ kind: 'transition', from: i, to: (i + 1) % n, effect, t0: t, t1: t + d, frames: trFrames });
     t += d; frames += trFrames;
   }
   return { segments, duration: t, frames, fps: rate };

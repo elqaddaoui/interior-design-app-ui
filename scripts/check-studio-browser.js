@@ -38,10 +38,11 @@ async function run(lang, width) {
   await page.getByTestId('st-preset-neon').click();
   await page.waitForFunction(() => document.querySelector('[data-testid="studio-submit"]') && !document.querySelector('[data-testid="studio-submit"]').hasAttribute('aria-disabled'), null, { timeout: 5000 });
   // 3. The stage animates: sample the stage DOM for a while and see it change.
+  // The web engine plays on the compositor: sample the RENDERED state, not the inline styles.
   const changes = await page.evaluate(() => new Promise((resolve) => {
     const el = document.querySelector('[data-testid="st-stage"]');
     let last = ''; let n = 0; const t0 = performance.now();
-    const tick = () => { const sig = Array.from(el.querySelectorAll('*')).map((e) => e.getAttribute('style') || '').join('|').length + ':' + el.innerHTML.length; if (sig !== last) { n++; last = sig; } if (performance.now() - t0 < 2500) requestAnimationFrame(tick); else resolve(n); };
+    const tick = () => { const sig = Array.from(el.querySelectorAll('*')).map((e) => { const c = getComputedStyle(e); return c.transform + c.opacity; }).join('|'); if (sig !== last) { n++; last = sig; } if (performance.now() - t0 < 2500) requestAnimationFrame(tick); else resolve(n); };
     requestAnimationFrame(tick);
   }));
   assert(changes > 5, `${lang}: the stage does not animate (${changes} DOM changes)`);
@@ -92,6 +93,7 @@ async function run(lang, width) {
   // 7. Forced main transition.
   await page.getByTestId('st-tab-main').click();
   await page.getByTestId('st-force').click();
+  await page.getByTestId('st-tier-creative').click();
   await page.getByTestId('st-fx-creative-40').click();
   await shot('9-main');
 
@@ -155,7 +157,7 @@ async function run(lang, width) {
   await browser.close();
   const real = errors.filter((e) => !/favicon|Failed to load resource|net::ERR/.test(e));
   assert.deepEqual(real, [], `${lang} ${width}: page errors`);
-  console.log(`studio ${lang} ${width}px: ok (stage DOM changes ${changes})`);
+  console.log(`studio ${lang} ${width}px: ok (stage rendered frames ${changes})`);
 }
 
 (async () => {

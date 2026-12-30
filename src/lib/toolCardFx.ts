@@ -19,7 +19,11 @@ import type { ToolCardsGlobal } from '@/data/types';
 /* ------------------------------ catalogue ------------------------------ */
 export type Tier = 'safe' | 'medium' | 'heavy' | 'creative';
 export type Kind = 'fade' | 'wipe' | 'rect' | 'circle' | 'spin';
-export type Ease = 'inOut' | 'back' | 'expo' | 'elastic' | 'bounce' | 'snap';
+export type Ease = 'inOut' | 'back' | 'expo' | 'elastic' | 'bounce' | 'snap' | 'arrive';
+/** Colour families of the iridescent light (aura) that washes over a soft reveal. */
+export type AuraTone = 'holo' | 'gold' | 'ocean' | 'sunset' | 'pearl' | 'mint';
+/** `wash` = a drifting tint over the whole card, `edge` = a light band riding the wipe edge, `both`. */
+export interface Aura { tone: AuraTone; mode: 'wash' | 'edge' | 'both' }
 /** Small decorative views riding the same progress. Optional: skipped on low-end devices. */
 export type Extra = 'none' | 'line' | 'knob' | 'glow' | 'colorbar' | 'sparkle' | 'shine' | 'ribbon' | 'doorsH' | 'doorsV' | 'frame' | 'ring' | 'flash';
 
@@ -44,14 +48,24 @@ export interface FxDef {
   swingFrom?: number;
   /** Rect: which axes grow. Rect / circle: origin as a fraction of the card (0..1). */
   sx?: boolean; sy?: boolean; ox?: number; oy?: number;
+  /** Feathered edge: width of the soft zone as a share of the card (0 / missing = a sharp edge). Drawn with stacked see-through windows (see `haloFrame`). */
+  soft?: number;
+  /** Iridescent light over the reveal. */
+  aura?: Aura;
+  /** Duration multiplier: effects whose light lingers after the reveal last longer. */
+  dur?: number;
+  /** The incoming picture arrives zoomed in by this much and settles. */
+  zoom?: number;
 }
 
 const wipe = (id: number, tier: Tier, angle: number, extra: Extra = 'line', more: Partial<FxDef> = {}): FxDef => ({ id, kind: 'wipe', tier, angle, extra, ease: 'inOut', ...more });
-const rect = (id: number, tier: Tier, sx: boolean, sy: boolean, ox: number, oy: number, extra: Extra = 'none'): FxDef => ({ id, kind: 'rect', tier, sx, sy, ox, oy, extra, ease: 'inOut' });
+const rect = (id: number, tier: Tier, sx: boolean, sy: boolean, ox: number, oy: number, extra: Extra = 'none', more: Partial<FxDef> = {}): FxDef => ({ id, kind: 'rect', tier, sx, sy, ox, oy, extra, ease: 'inOut', ...more });
 const circle = (id: number, ox: number, oy: number, extra: Extra = 'none', tier: Tier = 'heavy', more: Partial<FxDef> = {}): FxDef => ({ id, kind: 'circle', tier, ox, oy, extra, ease: 'inOut', ...more });
 const spin = (id: number, angle: number, ox: number, oy: number, extra: Extra, more: Partial<FxDef> = {}): FxDef => ({ id, kind: 'spin', tier: 'creative', angle, ox, oy, sx: true, sy: true, extra, ease: 'inOut', ...more });
 const D = (shape: Shape, path: Path, n: number, color: Deco['color'] = 'white', size = 14): Deco => ({ shape, path, n, color, size });
 const C = 'creative' as const;
+/** An "AI reveal": feathered edge + aura; the picture has arrived at 45 % of the time (about 0.6 s at 1x), the light lingers and fades in the rest. */
+const soft = (tone: AuraTone, mode: Aura['mode'], share = 0.22): Partial<FxDef> => ({ soft: share, aura: { tone, mode }, ease: 'arrive', dur: 2.1, extra: 'none' });
 
 /** id 0 = cross-fade: always enabled, cannot be turned off, used whenever a chosen effect is disabled or not allowed. */
 export const FX: Record<number, FxDef> = {
@@ -100,22 +114,44 @@ export const FX: Record<number, FxDef> = {
   58: circle(58, 0, 0.5, 'ring', C, { deco: D('diamond', 'orbit', 3, 'white', 14) }),
   59: circle(59, 1, 0, 'ring', C, { deco: D('plus', 'rim', 8, 'mix', 12) }),
   60: circle(60, 0, 1, 'none', C, { ease: 'back', deco: D('ring', 'burst', 6, 'accent', 14) }),
+  // 61-75: the "AI reveal" family: a feathered edge and a pastel iridescent light that keeps drifting for a moment after the picture has arrived.
+  // 61 follows the reference recording: a soft-edged wipe and a faint pastel tint, no light band.
+  61: wipe(61, C, 0, 'none', soft('holo', 'wash')),
+  62: wipe(62, C, 90, 'none', soft('holo', 'both')),
+  63: wipe(63, C, 35, 'none', soft('holo', 'edge', 0.18)),
+  64: wipe(64, C, 0, 'none', soft('gold', 'both')),
+  65: wipe(65, C, -90, 'none', soft('ocean', 'both', 0.3)),
+  66: wipe(66, C, 0, 'none', soft('holo', 'edge', 0.08)),
+  67: wipe(67, C, 180, 'none', { ...soft('sunset', 'edge'), deco: D('dot', 'beads', 4, 'white', 8) }),
+  68: rect(68, C, true, false, 0.5, 0.5, 'none', soft('holo', 'wash', 0.14)),
+  69: rect(69, C, false, true, 0.5, 1, 'none', soft('mint', 'wash', 0.2)),
+  70: circle(70, 0.5, 0.5, 'none', C, soft('holo', 'wash', 0.3)),
+  71: circle(71, 0, 1, 'none', C, soft('sunset', 'wash', 0.3)),
+  72: wipe(72, C, 0, 'none', { ...soft('pearl', 'both', 0.3), deco: D('ring', 'beads', 3, 'white', 12) }),
+  73: wipe(73, C, 0, 'none', { ...soft('gold', 'wash', 0.26), deco: D('dot', 'wave', 6, 'white', 7) }),
+  74: { id: 74, kind: 'fade', tier: C, extra: 'none', ease: 'inOut', aura: { tone: 'holo', mode: 'wash' }, dur: 1.9, zoom: 0.08 },
+  75: wipe(75, C, 0, 'none', { ...soft('mint', 'both'), extra: 'glow' }),
 };
 
 /** Highest effect id. The selectable effects are 1..FX_MAX (the cross-fade, id 0, is separate: it is always on). */
-export const FX_MAX = 60;
+export const FX_MAX = 75;
 export const FX_IDS = Array.from({ length: FX_MAX }, (_, i) => i + 1);
 export const FX_FADE = 0;
 export const TIERS: Record<Tier, number[]> = {
   safe: [1, 2, 3, 4, 8, 9, 10, 11, 14, 15, 16, 17, 18],
   medium: [5, 6, 7, 12, 13, 19, 20, 21],
   heavy: [22, 23, 24, 25, 26, 27, 28, 29, 30],
-  creative: Array.from({ length: 30 }, (_, i) => 31 + i),
+  creative: Array.from({ length: FX_MAX - 30 }, (_, i) => 31 + i),
 };
 export const TIER_ORDER: Tier[] = ['safe', 'medium', 'heavy', 'creative'];
 
 /* ------------------------------ availability (admin, global) ------------------------------ */
-export interface FxAvail { enabled: Set<number>; lowEnd: Set<number> }
+export interface FxAvail {
+  enabled: Set<number>;
+  lowEnd: Set<number>;
+  /** Automatic low-end mode (the default): every enabled effect plays on every device; `lowEnd` is only used in manual mode. */
+  auto?: boolean;
+}
 
 /** Defaults: Safe + Medium are enabled, only Safe is allowed on low-end devices, Heavy and Creative are disabled (the admin opts in). */
 export const DEFAULT_ENABLED = [...TIERS.safe, ...TIERS.medium].sort((a, b) => a - b);
@@ -125,7 +161,7 @@ const cleanIds = (v: unknown, fallback: number[]) => (Array.isArray(v) ? [...new
 
 /** Stored shape (`settings.toolCards.fxEnabled / fxLowEnd`, plain id lists) -> sets. Missing = defaults. */
 export function resolveAvail(g?: ToolCardsGlobal): FxAvail {
-  return { enabled: new Set(cleanIds(g?.fxEnabled, DEFAULT_ENABLED)), lowEnd: new Set(cleanIds(g?.fxLowEnd, DEFAULT_LOW_END)) };
+  return { enabled: new Set(cleanIds(g?.fxEnabled, DEFAULT_ENABLED)), lowEnd: new Set(cleanIds(g?.fxLowEnd, DEFAULT_LOW_END)), auto: g?.fxLowMode !== 'manual' };
 }
 export const enabledIds = (a: FxAvail) => FX_IDS.filter((id) => a.enabled.has(id));
 export const availToStored = (a: FxAvail) => ({ fxEnabled: [...a.enabled].sort((x, y) => x - y), fxLowEnd: [...a.lowEnd].sort((x, y) => x - y) });
@@ -146,7 +182,7 @@ export function toggleTier(tier: Tier, a: FxAvail): FxAvail {
   const enabled = new Set(a.enabled), lowEnd = new Set(a.lowEnd);
   if (tierState(tier, a) === 'all') TIERS[tier].forEach((id) => { enabled.delete(id); lowEnd.delete(id); });
   else TIERS[tier].forEach((id) => enabled.add(id));
-  return { enabled, lowEnd };
+  return { ...a, enabled, lowEnd };
 }
 
 /** Nearest ENABLED Safe effect (by id distance, lower id on a tie); 0 (cross-fade) when there is none. */
@@ -163,13 +199,13 @@ export function nearestSafe(id: number, a: FxAvail): number {
 /**
  * The effect that really plays when a card asked for `id`:
  *  - disabled anywhere -> nearest enabled Safe effect (or the cross-fade);
- *  - low-end device and the effect is not allowed there -> cross-fade.
+ *  - manual low-end mode, low-end device and the effect is not allowed there -> cross-fade (automatic mode: it plays).
  */
 export function effectiveEffect(id: number, a: FxAvail, lowEnd: boolean): number {
   if (id <= 0 || !FX[id]) return FX_FADE;
   const e = a.enabled.has(id) ? id : nearestSafe(id, a);
   if (e === FX_FADE) return FX_FADE;
-  return lowEnd && !a.lowEnd.has(e) ? FX_FADE : e;
+  return lowEnd && !a.auto && !a.lowEnd.has(e) ? FX_FADE : e;
 }
 
 /* ------------------------------ timing ------------------------------ */
@@ -191,6 +227,8 @@ export const roundTenth = (v: number) => Math.round(v * 10) / 10;
 const clampTo = (v: unknown, min: number, max: number, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, roundTenth(v))) : fallback);
 export const clampHold = (v: unknown) => clampTo(v, HOLD_MIN, HOLD_MAX, HOLD_DEFAULT);
 export const clampSpeed = (v: unknown) => clampTo(v, SPEED_MIN, SPEED_MAX, SPEED_DEFAULT);
+/** Length of one transition of effect `id` in seconds at `speed`. */
+export const trSeconds = (id: number, speed: number) => (TR_BASE * (FX[id]?.dur ?? 1)) / Math.max(0.1, speed);
 
 /** Frame interval above which a frame counts as dropped (~1.5 frames at 60 Hz). */
 export const DROP_MS = 25;
@@ -224,8 +262,10 @@ export interface Cfg {
   ep: number[];
   /** Photo motion (Animation Studio): arrival zoom of the incoming photo, departure zoom of the covered photo, push of the covered photo along a wipe (share of the edge speed). */
   zi: number; zo: number; pu: number;
+  /** Feathered edge, share of the card (0 = sharp). */
+  sf: number;
 }
-export const FADE_CFG: Cfg = { k: 0, a0: 0, a1: 0, ox: 0.5, oy: 0.5, ax: 0, ay: 0, snap: 0, e: 0, ep: [0, 0, 0, 0], zi: 0, zo: 0, pu: 0 };
+export const FADE_CFG: Cfg = { k: 0, a0: 0, a1: 0, ox: 0.5, oy: 0.5, ax: 0, ay: 0, snap: 0, e: 0, ep: [0, 0, 0, 0], zi: 0, zo: 0, pu: 0, sf: 0 };
 
 /** What the Animation Studio may override on an effect's own window maths (null / undefined = keep the effect's own value). */
 export interface CfgOverride {
@@ -238,25 +278,29 @@ export interface CfgOverride {
   zi?: number; zo?: number; pu?: number;
 }
 
+/** Easing number of an effect's own ease (see `ease`). */
+export const EASE_OF_DEF: Record<Ease, number> = { inOut: 0, back: 1, expo: 2, elastic: 3, bounce: 4, snap: 5, arrive: 11 };
+
 /** Effect definition -> Cfg, mirrored for RTL. `ov` = the Animation Studio's overrides (easing, angle, origin, photo motion). */
 export function makeCfg(def: FxDef, rtl: boolean, ov?: CfgOverride | null): Cfg {
   const mirrorA = (a: number) => (rtl ? 180 - a : a);
   const mirrorX = (x: number) => (rtl ? 1 - x : x);
-  const e = ov?.e ?? ({ inOut: 0, back: 1, expo: 2, elastic: 3, bounce: 4, snap: 5 } as const)[def.ease] ?? 0;
+  const e = ov?.e ?? EASE_OF_DEF[def.ease] ?? 0;
   const ep = ov?.ep && ov.ep.length ? [ov.ep[0] ?? 0, ov.ep[1] ?? 0, ov.ep[2] ?? 0, ov.ep[3] ?? 0] : [0, 0, 0, 0];
-  const zi = ov?.zi ?? 0, zo = ov?.zo ?? 0;
+  const zi = Math.max(ov?.zi ?? 0, def.zoom ?? 0), zo = ov?.zo ?? 0;
+  const sf = def.soft ?? 0;
   const num = (v: number | null | undefined, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
   if (def.kind === 'wipe') {
     const base = num(ov?.angle, def.angle ?? 0);
     const a1 = mirrorA(base);
     const swing = ov?.sweep != null ? (ov.sweep === 0 ? undefined : base + ov.sweep) : def.swingFrom;
     const a0 = swing === undefined ? a1 : mirrorA(swing);
-    return { k: 1, a0, a1, ox: 0.5, oy: 0.5, ax: 0, ay: 0, snap: a0 === a1 && Math.abs(a1) % 90 === 0 ? 1 : 0, e, ep, zi, zo, pu: a0 === a1 ? ov?.pu ?? 0 : 0 };
+    return { k: 1, a0, a1, ox: 0.5, oy: 0.5, ax: 0, ay: 0, snap: a0 === a1 && Math.abs(a1) % 90 === 0 ? 1 : 0, e, ep, zi, zo, pu: a0 === a1 ? ov?.pu ?? 0 : 0, sf };
   }
   const ox = mirrorX(num(ov?.ox, def.ox ?? 0.5)), oy = num(ov?.oy, def.oy ?? 0.5);
-  if (def.kind === 'rect') return { k: 2, a0: 0, a1: 0, ox, oy, ax: def.sx ? 1 : 0, ay: def.sy ? 1 : 0, snap: 0, e, ep, zi, zo, pu: 0 };
-  if (def.kind === 'spin') { const a = num(ov?.angle, def.angle ?? 90); return { k: 4, a0: rtl ? -a : a, a1: 0, ox, oy, ax: 1, ay: 1, snap: 0, e, ep, zi, zo, pu: 0 }; }
-  if (def.kind === 'circle') return { k: 3, a0: 0, a1: 0, ox, oy, ax: 0, ay: 0, snap: 0, e, ep, zi, zo, pu: 0 };
+  if (def.kind === 'rect') return { k: 2, a0: 0, a1: 0, ox, oy, ax: def.sx ? 1 : 0, ay: def.sy ? 1 : 0, snap: 0, e, ep, zi, zo, pu: 0, sf };
+  if (def.kind === 'spin') { const a = num(ov?.angle, def.angle ?? 90); return { k: 4, a0: rtl ? -a : a, a1: 0, ox, oy, ax: 1, ay: 1, snap: 0, e, ep, zi, zo, pu: 0, sf }; }
+  if (def.kind === 'circle') return { k: 3, a0: 0, a1: 0, ox, oy, ax: 0, ay: 0, snap: 0, e, ep, zi, zo, pu: 0, sf };
   return { ...FADE_CFG, e, ep, zi, zo };
 }
 
@@ -313,6 +357,8 @@ export function ease(kind: number, u: number, ep?: number[]): number {
     return 1 - Math.exp(-d * u) * Math.cos((w + 0.5) * Math.PI * u);
   }
   if (kind === 8) return u;
+  // Arrive (AI reveal): a smooth ease-in-out that is complete at 45 % of the time; the remaining time belongs to the aura.
+  if (kind === 11) { const t = u / 0.45; return t >= 1 ? 1 : t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
   if (kind === 9) { const c2 = 1.70158 * 1.525; return u < 0.5 ? (Math.pow(2 * u, 2) * ((c2 + 1) * 2 * u - c2)) / 2 : (Math.pow(2 * u - 2, 2) * ((c2 + 1) * (2 * u - 2) + c2) + 2) / 2; }
   if (kind === 10) { const n = ep ? Math.max(2, Math.round(ep[0])) : 5; return Math.min(1, (Math.floor(u * n) + 1) / n); }
   return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
@@ -332,6 +378,22 @@ export function maxQ(c: Cfg): number {
 export function wipeR(W: number, H: number) {
   'worklet';
   return Math.ceil(Math.sqrt(W * W + H * H) / 2) + 4;
+}
+
+/** Width (whole px) of the feathered zone of a soft effect. */
+export function featherPx(c: Cfg, W: number, H: number) {
+  'worklet';
+  if (!(c.sf > 0)) return 0;
+  if (c.k === 1) { const a = (c.a1 * Math.PI) / 180; return Math.round(c.sf * (Math.abs(Math.cos(a)) * W + Math.abs(Math.sin(a)) * H)); }
+  if (c.k === 2) return Math.round(c.sf * (c.ax ? W : H));
+  return Math.round(c.sf * Math.min(W, H));
+}
+
+/** Position of the wipe edge along its direction at eased progress `q`: -R (minus the feather, so nothing shows at the start) to +R. */
+export function wipeEdge(c: Cfg, W: number, H: number, q: number) {
+  'worklet';
+  const R = wipeR(W, H), F = featherPx(c, W, H);
+  return -R - F + (2 * R + F) * q;
 }
 
 /** Wipe pivot = card centre, on whole pixels. */
@@ -360,8 +422,7 @@ export type Tr = { rotate: string } | { translateX: number } | { translateY: num
 export function layerFrame(c: Cfg, W: number, H: number, pr: number, q: number): LayerFrame {
   'worklet';
   if (c.k === 1) {
-    const R = wipeR(W, H);
-    let d = -R + 2 * R * q;
+    let d = wipeEdge(c, W, H, q);
     if (c.snap) d = Math.round(d * pr) / pr;
     const a = c.a0 + (c.a1 - c.a0) * clamp01(q);
     return { o: 1, ct: [{ rotate: `${a}deg` }, { translateX: d }], it: [{ translateX: -d }, { rotate: `${-a}deg` }] };
@@ -383,6 +444,71 @@ export function layerFrame(c: Cfg, W: number, H: number, pr: number, q: number):
   // Cross-fade: opacity only (the no-op transform keeps both layers on the same compositing path as the other effects).
   return { o: clamp01(q), ct: [{ translateX: 0 }], it: [{ translateX: 0 }] };
 }
+
+/* ------------------------------ feathered edge ------------------------------ */
+/**
+ * Soft edge with transform + opacity only (no mask, no blur): `n` extra see-through copies of the incoming picture, copy `k` (1..n) reaching
+ * `F * k / n` pixels further than the sharp window. Stacked, they build an even ramp from the sharp window out to the leading edge; copy `k` has
+ * opacity 1 / (k + 1) (`haloAlpha`), which gives exactly the steps 1/(n+1), 2/(n+1) ... n/(n+1). No seams: the copies overlap, they never abut.
+ */
+export const haloAlpha = (k: number) => {
+  'worklet';
+  return 1 / (k + 1);
+};
+export function haloFrame(c: Cfg, W: number, H: number, pr: number, q: number, k: number, n: number): LayerFrame {
+  'worklet';
+  const F = featherPx(c, W, H);
+  const reach = (F * k) / n;
+  if (c.k === 1) {
+    const d = wipeEdge(c, W, H, q) + reach;
+    const a = c.a0 + (c.a1 - c.a0) * clamp01(q);
+    return { o: q > 0 && q < 1 ? haloAlpha(k) : 0, ct: [{ rotate: `${a}deg` }, { translateX: d }], it: [{ translateX: -d }, { rotate: `${-a}deg` }] };
+  }
+  if (c.k === 2 || c.k === 3) {
+    const e = clamp01(q);
+    const s = MIN_SCALE + (1 - MIN_SCALE) * e;
+    const ox = Math.round(c.ox * W), oy = Math.round(c.oy * H);
+    let sx = s, sy = s;
+    if (c.k === 3) { const r = Math.max(Math.hypot(ox, oy), Math.hypot(W - ox, oy), Math.hypot(ox, H - oy), Math.hypot(W - ox, H - oy)) + 4; sx = sy = s + reach / r; }
+    else {
+      sx = c.ax ? s + reach / Math.max(1, Math.max(ox, W - ox)) : 1;
+      sy = c.ay ? s + reach / Math.max(1, Math.max(oy, H - oy)) : 1;
+    }
+    return { o: e < 1 ? haloAlpha(k) * Math.min(1, e / FADE_IN) : 0, ct: [{ scaleX: sx }, { scaleY: sy }], it: [{ scaleX: 1 / sx }, { scaleY: 1 / sy }] };
+  }
+  return { o: 0, ct: [{ translateX: 0 }], it: [{ translateX: 0 }] };
+}
+/** Soft-edge copies drawn for an effect: fewer on a modest device (same look, a slightly coarser ramp), none for a sharp effect. */
+export const haloCount = (def: FxDef, quality: 'high' | 'mid' | 'low' = 'high') => (def.soft ? (quality === 'high' ? 7 : quality === 'mid' ? 5 : 4) : 0);
+
+/* ------------------------------ aura (iridescent light) ------------------------------ */
+export const AURA_TONES: Record<AuraTone, string[]> = {
+  holo: ['#FF9ECF', '#FFD9A8', '#B6F5CF', '#A9D4FF', '#D9B8FF', '#FF9ECF'],
+  gold: ['#FFE7A3', '#FFC46B', '#FFF4D9', '#FFB877', '#FFE7A3'],
+  ocean: ['#8FE3FF', '#A8F5E0', '#9DB8FF', '#C9F9FF', '#8FE3FF'],
+  sunset: ['#FF9A8B', '#FF7FA8', '#FFC371', '#D9A0FF', '#FF9A8B'],
+  pearl: ['#FFFFFF', '#E7E0FF', '#DDF6FF', '#FFEAF4', '#FFFFFF'],
+  mint: ['#B8F7C9', '#E6FFB8', '#9EF0E8', '#D2F9FF', '#B8F7C9'],
+};
+/** Peak opacity of the full-card wash and of the edge band. */
+export const AURA_WASH = 0.24;
+export const AURA_EDGE = 0.65;
+/** Envelope of the aura at progress `p`: in over the first 30 %, steady around the moment the picture arrives, then a long fade to exactly 0. */
+export function auraEnvelope(p: number) {
+  'worklet';
+  const u = clamp01(p);
+  if (u <= 0 || u >= 1) return 0;
+  const t = u < 0.3 ? u / 0.3 : u > 0.62 ? (1 - u) / 0.38 : 1;
+  return t * t * (3 - 2 * t);
+}
+/** The wash is a box twice the card wide sliding across it (the colours drift); returns its translateX at progress `p`. Follows a right-to-left wipe. */
+export function auraShift(c: Cfg, W: number, p: number) {
+  'worklet';
+  const back = c.k === 1 && Math.cos((c.a1 * Math.PI) / 180) < -0.01;
+  return -W * (back ? clamp01(p) : 1 - clamp01(p));
+}
+/** Width of the light band that rides a wipe edge. */
+export const auraBandWidth = (c: Cfg, W: number, H: number) => Math.max(36, Math.round(featherPx(c, W, H) * 1.6), Math.round(Math.min(W, H) * 0.28));
 
 /* ------------------------------ photo motion (Animation Studio) ------------------------------ */
 /** Extra motion of a photo inside its window: zoom about `motionOrigin` + a translation in card pixels. Identity = { s: 1, tx: 0, ty: 0 }. */
@@ -414,8 +540,7 @@ export function frontMotion(c: Cfg, W: number, H: number, q: number): PhotoMotio
     const a = (c.a1 * Math.PI) / 180;
     const ca = Math.cos(a), sa = Math.sin(a);
     const ext = Math.abs(ca) * W + Math.abs(sa) * H;
-    const R = Math.ceil(Math.sqrt(W * W + H * H) / 2) + 4;
-    const te = ext / 2 - R + 2 * R * e;
+    const te = ext / 2 + wipeEdge(c, W, H, e);
     const sh = c.pu * (te < 0 ? 0 : te > ext ? ext : te);
     tx = ca * sh; ty = sa * sh;
   }
@@ -454,7 +579,8 @@ export function layerGeometry(c: Cfg, W: number, H: number): LayerGeo {
     const { x, y } = wipePivot(W, H);
     // The trailing side is R / 2 longer than the travel needs: an elastic / spring ease overshoots (q up to ~1.3; the spare is a full R then; the Studio's spring / bezier eases get a spare computed from their real maximum, see maxQ) and a back ease a little (~1.1), and without this spare the
     // container's far end would leave the card edge uncovered for a moment and the previous picture would show through.
-    const T = c.e === 3 ? wipeR(W, H) : c.e <= 5 ? Math.ceil(wipeR(W, H) / 2) : Math.ceil(wipeR(W, H) * Math.max(0.5, 2 * (maxQ(c) - 1) + 0.25));
+    // A feathered effect also needs room for its see-through copies, which run up to `featherPx` ahead of the sharp edge.
+    const T = Math.max(featherPx(c, W, H) + 4, c.e === 3 ? wipeR(W, H) : c.e <= 5 ? Math.ceil(wipeR(W, H) / 2) : Math.ceil(wipeR(W, H) * Math.max(0.5, 2 * (maxQ(c) - 1) + 0.25)));
     return {
       // borderRadius 1 forces an anti-aliased clip path on Android (a plain rect clip is hard-edged once rotated).
       box: { position: 'absolute', left: x - L - T, top: y - L, width: L + T, height: 2 * L, overflow: 'hidden', borderRadius: 1, transformOrigin: '100% 50%' },
@@ -498,7 +624,7 @@ export function farCorners(ax: number, ay: number, ox: number, oy: number): numb
 }
 
 /** True when an effect has anything to draw on top of the window (a classic extra and / or creative pieces). */
-export const hasExtras = (def: FxDef) => def.extra !== 'none' || !!def.deco;
+export const hasExtras = (def: FxDef) => def.extra !== 'none' || !!def.deco || !!def.aura || !!def.soft;
 
 /** How many pieces an effect shows (0 for every effect without a `deco`). */
 export function decoCount(def: FxDef, cfg?: Cfg): number {
@@ -529,8 +655,7 @@ export function decoAt(d: Deco, c: Cfg, W: number, H: number, p: number, i: numb
   const bar = d.shape === 'bar';
   const spin = turn * 360 * pp + i * 30;
   if (c.k === 1) {
-    const R = Math.ceil(Math.sqrt(W * W + H * H) / 2) + 4;
-    const dist0 = -R + 2 * R * q;
+    const dist0 = wipeEdge(c, W, H, q);
     const adeg = c.a0 + (c.a1 - c.a0) * e;
     const a = (adeg * Math.PI) / 180;
     const ar = (c.a1 * Math.PI) / 180;

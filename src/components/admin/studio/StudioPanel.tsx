@@ -26,7 +26,7 @@ export const TABS: { key: StudioTab; icon: string }[] = [
 ];
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
-const FX_EASE: Record<string, number> = { inOut: 0, back: 1, expo: 2, elastic: 3, bounce: 4, snap: 5 };
+const FX_EASE: Record<string, number> = { inOut: 0, back: 1, expo: 2, elastic: 3, bounce: 4, snap: 5, arrive: 11 };
 
 /** Colour + optional "auto" choice (empty string = auto). */
 function OptColor({ label, autoLabel, value, onChange, fallback }: { label: string; autoLabel: string; value: string; onChange: (v: string) => void; fallback: string }) {

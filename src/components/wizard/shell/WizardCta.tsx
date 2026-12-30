@@ -1,9 +1,16 @@
 import React, { useEffect } from 'react';
 import { View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { Loop } from '@/components/ui/Loop';
 import { Button } from '@/components/ui/Button';
 import type { WizardDesign } from '@/data/types';
 import { Pulse } from './fx';
+
+/** The light sweep: it waits (invisible) for 55 % of the cycle, then crosses the button. */
+const SWEEP = [
+  { at: 0, x: -90, skewX: -20, opacity: 0 }, { at: 0.55, x: -90, skewX: -20, opacity: 0 }, { at: 0.56, x: -82, skewX: -20, opacity: 0.35 },
+  { at: 0.99, x: 702, skewX: -20, opacity: 0.35 }, { at: 1, x: 710, skewX: -20, opacity: 0 },
+];
 
 /** The main button: once the step is complete it breathes and a light sweeps across it (not in the classic design). */
 export function WizardCta({ design, live, title, onPress, disabled, loading, last, testID = 'wizard-continue', countdown = 0 }: {
@@ -12,12 +19,6 @@ export function WizardCta({ design, live, title, onPress, disabled, loading, las
   countdown?: number;
 }) {
   const on = design !== 'classic' && live && !disabled && !loading;
-  const v = useSharedValue(0);
-  useEffect(() => {
-    v.value = 0;
-    if (on) v.value = withRepeat(withSequence(withDelay(1100, withTiming(1, { duration: 900 })), withTiming(0, { duration: 0 })), -1);
-  }, [on, v]);
-  const sweep = useAnimatedStyle(() => ({ opacity: v.value > 0 && v.value < 1 ? 0.35 : 0, transform: [{ translateX: -90 + v.value * 800 }, { skewX: '-20deg' }] }));
   const c = useSharedValue(0);
   useEffect(() => { c.value = 0; if (countdown) c.value = withTiming(1, { duration: countdown }); }, [countdown, c]);
   const filling = useAnimatedStyle(() => ({ width: `${c.value * 100}%` }));
@@ -30,7 +31,7 @@ export function WizardCta({ design, live, title, onPress, disabled, loading, las
             <Animated.View style={[{ height: '100%', backgroundColor: 'rgba(0,0,0,0.16)' }, filling]} />
           </View>
         ) : null}
-        {on ? <Animated.View pointerEvents="none" style={[{ position: 'absolute', top: 0, bottom: 0, left: 0, width: 46, backgroundColor: '#fff' }, sweep]} /> : null}
+        {on ? <Loop on duration={2000} easing="linear" frames={SWEEP} pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width: 46, backgroundColor: '#fff' }} /> : null}
       </View>
     </Pulse>
   );

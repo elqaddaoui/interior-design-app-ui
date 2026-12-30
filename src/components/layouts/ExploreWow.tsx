@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import Animated, { Easing, FadeIn, FadeInDown, FadeOut, cancelAnimation, interpolate, useAnimatedStyle, useSharedValue, withRepeat, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeInDown, FadeOut, interpolate, useAnimatedStyle, useSharedValue, withSpring, } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { InspirationCategory } from '@/data/types';
 import { Carousel } from '@/components/ui/Carousel';
@@ -11,6 +11,7 @@ import { useL, useT } from '@/i18n';
 import { columnsFor } from '@/lib/layouts';
 import type { ExploreLayoutProps } from './ExploreLayouts';
 import { Coverflow, blur, useMotion } from './Motion';
+import { Loop } from '@/components/ui/Loop';
 import { CatFace } from './Tiles';
 import { SectionHead, countOf, openCat } from './shared';
 
@@ -108,14 +109,11 @@ export function PolaroidLayout({ params, device, tablet, sections, categories, i
 
 /* ============================================================== 3. Spotlight ============================================================== */
 function KenBurns({ uri, run }: { uri: string; run: boolean }) {
-  const p = useSharedValue(0);
-  React.useEffect(() => {
-    if (!run) return;
-    p.set(withRepeat(withTiming(1, { duration: 14000, easing: Easing.inOut(Easing.quad) }), -1, true));
-    return () => cancelAnimation(p);
-  }, [run, p]);
-  const a = useAnimatedStyle(() => ({ transform: [{ scale: 1.04 + p.get() * 0.14 }, { translateX: interpolate(p.get(), [0, 1], [-10, 10]) }, { translateY: interpolate(p.get(), [0, 1], [6, -6]) }] }));
-  return <Animated.View style={[StyleSheet.absoluteFill, a]}><MediaView uri={uri} style={StyleSheet.absoluteFill} priority="high" /></Animated.View>;
+  return (
+    <Loop on={run} duration={14000} alternate frames={[{ at: 0, scale: 1.04, x: -10, y: 6 }, { at: 1, scale: 1.18, x: 10, y: -6 }]} style={StyleSheet.absoluteFill}>
+      <MediaView uri={uri} style={StyleSheet.absoluteFill} priority="high" />
+    </Loop>
+  );
 }
 
 function Spot({ list, H, radius, desktop, count }: { list: InspirationCategory[]; H: number; radius: number; desktop: boolean; count: (c: InspirationCategory) => number }) {

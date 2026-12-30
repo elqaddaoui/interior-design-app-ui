@@ -22,7 +22,6 @@ import { FirstStepCard, FirstStepIntro } from '@/components/wizard/shell/FirstSt
 import { ChangePick } from '@/components/wizard/shell/ChangePick';
 import { resolveModelId } from '@/lib/models';
 import { wizardDesignOf, wizardSteps, type WizardStep } from '@/lib/wizardDesigns';
-import { useLowEnd } from '@/lib/toolCardPerf';
 
 /** Time the chosen card is admired before the next step opens by itself. */
 const AUTO_MS = 1200;
@@ -54,13 +53,13 @@ export default function ToolWizard() {
   const settings = useStore((s) => s.doc.settings);
   const design = wizardDesignOf(settings.wizardDesign, settings.wizardHidden);
   const reduced = useReducedMotion();
-  const lowEnd = useLowEnd();
   // Earlier steps stay mounted under this one: only the visible screen animates.
   const [focused, setFocused] = useState(true);
   const [armed, setArmed] = useState(0);
   const [wait, setWait] = useState(AUTO_MS);
   useFocusEffect(useCallback(() => { setFocused(true); return () => { setFocused(false); setArmed(0); }; }, []));
-  const live = focused && !reduced && !lowEnd;
+  // Every device plays the step animations (they are transform / opacity only, the endless ones on the compositor).
+  const live = focused && !reduced;
   const room = useStore((s) => s.roomTypes.find((x) => x.id === roomTypeId));
   const style = useStore((s) => s.styles.find((x) => x.id === styleId));
   const inspiration = useStore((s) => s.inspirations.find((x) => x.id === inspirationId));

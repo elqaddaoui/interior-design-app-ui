@@ -3,12 +3,12 @@ import { PixelRatio, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Image } from 'expo-image';
 import { useStore } from '@/store/useStore';
 import { useTheme } from '@/theme/ThemeProvider';
-import { FADE_CFG, FX, FX_FADE, TR_BASE, hasExtras, makeCfg, type Cfg, type FxAvail, type FxDef } from '@/lib/toolCardFx';
+import { FADE_CFG, FX, FX_FADE, hasExtras, makeCfg, trSeconds, type Cfg, type FxAvail, type FxDef } from '@/lib/toolCardFx';
 import { availFromKey, availKey, cardEffectList, effectiveStudio, resolveGlobal, studioKeyOf, videoAdvKeyOf, type ResolvedFx } from '@/lib/toolCards';
 import { accentOf, activeStudio, overrideFor, studioHasExtras, studioSig, type StudioStyle } from '@/lib/fxStudio';
 import { VIDEO_RTL, shouldPlayVideo, videoSignature, videoStatus } from '@/lib/cardVideoPlan';
 import { CardVideo } from './CardVideo';
-import { shouldRecord, type DeviceClass } from '@/lib/deviceTier';
+import { shouldRecord, type DeviceClass, type Quality } from '@/lib/deviceTier';
 import { fxLog, recordTransition, useDeviceClass, useOnScreen } from '@/lib/toolCardPerf';
 import { RevealStack } from './RevealStack';
 import { useTransition, type PlayStats } from './useTransition';
@@ -28,16 +28,16 @@ type Pair<T> = [T, T];
  *
  * Everything the engine mutates outside React lives in `S` (refs), so the callbacks are stable and never go stale.
  */
-function Engine({ images, fx, studio, rtl, run, force, instant, lowEnd, record, avail, layout, onReady, onEffect }: {
-  images: string[]; fx: ResolvedFx; studio: StudioStyle | null; rtl: boolean; run: boolean; force: boolean; /** First Home card: the first transition starts as soon as both pictures are ready (no hold). */ instant: boolean; lowEnd: boolean; record: boolean; avail: FxAvail; layout: Size;
+function Engine({ images, fx, studio, rtl, run, force, instant, lowEnd, calm, quality, record, avail, layout, onReady, onEffect }: {
+  images: string[]; fx: ResolvedFx; studio: StudioStyle | null; rtl: boolean; run: boolean; force: boolean; /** First Home card: the first transition starts as soon as both pictures are ready (no hold). */ instant: boolean; lowEnd: boolean; /** Reduce-motion: cross-fade only, no extras. */ calm: boolean; quality: Quality; record: boolean; avail: FxAvail; layout: Size;
   onReady?: () => void; onEffect?: (effect: number) => void;
 }) {
   const { colors } = useTheme();
   const drv = useTransition();
   const pr = PixelRatio.get();
-  const lite = lowEnd && !force; // low-end: no extras (and the effect list is already reduced by effectList)
+  const lite = calm && !force; // reduce-motion: cross-fade, no extras. A low-end device plays everything (manual mode limits the effect list only).
   const studioK = studio ? studioSig(studio) : '';
-  const list = useMemo(() => effectList(fx, avail, lowEnd && !force, studio), [fx, avail, lowEnd, force, studioK]); // eslint-disable-line react-hooks/exhaustive-deps
+  const list = useMemo(() => (lite ? [FX_FADE] : effectList(fx, avail, lowEnd && !force, studio)), [fx, avail, lowEnd, lite, force, studioK]); // eslint-disable-line react-hooks/exhaustive-deps
   const accent = accentOf(studio, colors.primary);
   const animatable = images.length >= 2 && list.length > 0;
   const listKey = `${list.join(',')}|${rtl ? 1 : 0}|${lite ? 1 : 0}|${animatable ? 1 : 0}|${studioK}`;
@@ -64,6 +64,7 @@ function Engine({ images, fx, studio, rtl, run, force, instant, lowEnd, record, 
   const P = useRef({ images, fx, studio, rtl, run, force, instant, lowEnd, record, avail, lite, onReady, onEffect, size });
   useLayoutEffect(() => { P.current = { images, fx, studio, rtl, run, force, instant, lowEnd, record, avail, lite, onReady, onEffect, size }; });
 
+
   const reportReady = useCallback(() => { if (!S.current.readyDone) { S.current.readyDone = true; P.current.onReady?.(); } }, []);
 
   /** Index of the image shown after `from` (cyclic, failed images skipped); -1 when there is none. */
@@ -88,15 +89,14 @@ function Engine({ images, fx, studio, rtl, run, force, instant, lowEnd, record, 
   const prepare = useCallback(() => {
     const s = S.current, p = P.current;
     if (!s.alive || s.running || s.prepared || !p.run || !s.frontLoaded) return;
-    const list2 = effectList(p.fx, p.avail, p.lowEnd && !p.force, p.studio);
+    const list2 = p.lite ? [FX_FADE] : effectList(p.fx, p.avail, p.lowEnd && !p.force, p.studio);
     const next = pickNext(s.cur);
     if (p.images.length < 2 || list2.length === 0 || next < 0) return;
     const e = list2[s.cursor % list2.length];
     const def = FX[e] ?? FX[FX_FADE];
-    // Animation Studio: the style's motion overrides (easing, direction, origin, photo zoom). A low-end phone keeps the cheap ones only (no photo zoom / push).
-    const st = p.studio;
+    // Animation Studio: the style's motion overrides (easing, direction, origin, photo zoom). Reduce-motion drops them all.
+    const st = p.lite ? null : p.studio;
     const ov = st ? overrideFor(st, def, s.cursor) : null;
-    if (ov && p.lite) { ov.zi = 0; ov.zo = 0; ov.pu = 0; }
     const cfg = makeCfg(def, p.rtl, ov);
     const b = (1 - s.front) as 0 | 1;
     const uri = p.images[next];
@@ -111,7 +111,7 @@ function Engine({ images, fx, studio, rtl, run, force, instant, lowEnd, record, 
     // The style's bar replaces the effect's own edge extras, its elements replace the effect's own pieces (nothing is drawn twice).
     const cdef: FxDef = st ? { ...def, extra: st.bar.mode === 'effect' ? def.extra : 'none', deco: st.els.mode === 'effect' ? def.deco : undefined } : def;
     setExtra(!p.lite && hasExtras(cdef) ? { def: cdef, cfg } : null);
-    setStudioNow(!p.lite && st && studioHasExtras(st) ? { def, cfg, style: st } : null);
+    setStudioNow(st && studioHasExtras(st) ? { def, cfg, style: st } : null);
     fxLog(`prepare layer ${b} <- #${next} effect ${e} (${s.backLoaded ? 'already loaded' : 'loading'})`);
     p.onEffect?.(e);
     if (s.backLoaded) tryStart();
@@ -183,7 +183,7 @@ function Engine({ images, fx, studio, rtl, run, force, instant, lowEnd, record, 
   // Start the UI-thread transition once the layers have been committed with raster hints on.
   useEffect(() => {
     if (phase !== 'running') return;
-    drv.play(Math.round((TR_BASE / P.current.fx.speed) * 1000), onDone);
+    drv.play(Math.round(trSeconds(S.current.effect, P.current.fx.speed) * 1000), onDone);
   }, [phase, drv, onDone]);
 
   useEffect(() => {
@@ -215,7 +215,7 @@ function Engine({ images, fx, studio, rtl, run, force, instant, lowEnd, record, 
   const extraNow = phase === 'running' || extra ? extra : null;
   return (
     <RevealStack W={size.w} H={size.h} pr={pr} v={drv.v} uris={uris} cfgs={cfgs} back={back} raster={phase === 'running'}
-      extra={extraNow} studio={phase === 'running' || studioNow ? studioNow : null} accent={accent} onLoad={onLoad} onError={onError} />
+      extra={extraNow} studio={phase === 'running' || studioNow ? studioNow : null} accent={accent} onLoad={onLoad} onError={onError} quality={quality} />
   );
 }
 
@@ -225,7 +225,8 @@ function Engine({ images, fx, studio, rtl, run, force, instant, lowEnd, record, 
  *
  *  - Every card with any part on screen animates (even a few pixels); cards outside the viewport, other tabs and a backgrounded app pause (they keep a still image).
  *  - A valid pre-rendered video replaces the live engine on low-end phones (or everywhere, per Admin > Performance); it too plays only while visible.
- *  - Low-end devices (and reduce-motion) play only the effects the admin allowed for them, else the cross-fade, and no extras.
+ *  - Low-end devices play everything (lighter rendering); in manual mode only the effects the admin allowed, else the cross-fade.
+ *  - Reduce-motion plays the cross-fade without extras.
  *  - Admin availability: a disabled effect is replaced by the nearest enabled Safe effect, or the cross-fade.
  */
 export function CardStage({ images, fx, rtl, force, first, video, onReady, onEffect, style }: {
@@ -247,6 +248,7 @@ export function CardStage({ images, fx, rtl, force, first, video, onReady, onEff
   const near = nearScreen || instant;
   const device: DeviceClass = useDeviceClass();
   const lowEnd = device.low;
+  const calm = device.reason === 'reduceMotion';
   const record = shouldRecord(device);
   const key = useStore((s) => availKey(s.doc.settings.toolCards));
   const studioKey = useStore((s) => studioKeyOf(s.doc.settings.toolCards));
@@ -263,7 +265,9 @@ export function CardStage({ images, fx, rtl, force, first, video, onReady, onEff
   const advKey = useStore((s) => videoAdvKeyOf(s.doc.settings.toolCards));
   const [videoFailed, setVideoFailed] = useState<string | null>(null);
   const status = videoStatus(video?.uri, video?.sig, videoSignature(images, cardEffectList(fx, avail, false, studio), fx.hold, fx.speed, VIDEO_RTL, videoExtras, videoQuality, studioSig(studio), advKey));
-  const playVideo = !force && !!video?.uri && videoFailed !== video.uri && shouldPlayVideo(videoMode, lowEnd, status === 'ready');
+  // In automatic low-end mode a low-end phone only gets the video when it shows every animated element (else the live engine, which shows them).
+  const complete = !avail.auto || videoExtras || (!studioHasExtras(studio) && cardEffectList(fx, avail, false, studio).every((id) => !FX[id]?.deco && (FX[id]?.extra ?? 'none') === 'none'));
+  const playVideo = !force && !!video?.uri && videoFailed !== video.uri && shouldPlayVideo(videoMode, lowEnd, status === 'ready' && (videoMode === 'always' || complete));
   const failVideo = useCallback(() => setVideoFailed(video?.uri ?? null), [video?.uri]);
 
   // Whole physical pixels: the layers, the photos and the maths all use exactly this size.
@@ -280,7 +284,7 @@ export function CardStage({ images, fx, rtl, force, first, video, onReady, onEff
       {near && playVideo && video ? (
         <CardVideo uri={video.uri} poster={images[0]} run={run} onReady={onReady} onFail={failVideo} />
       ) : near && images.length > 0 && layout.w > 0 ? (
-        <Engine key={sig} images={images} fx={fx} studio={studio} rtl={rtl} run={run} force={!!force} instant={instant} lowEnd={lowEnd} record={record} avail={avail} layout={layout} onReady={onReady} onEffect={onEffect} />
+        <Engine key={sig} images={images} fx={fx} studio={studio} rtl={rtl} run={run} force={!!force} instant={instant} lowEnd={lowEnd} calm={calm} quality={device.tier} record={record} avail={avail} layout={layout} onReady={onReady} onEffect={onEffect} />
       ) : null}
     </View>
   );

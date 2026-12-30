@@ -1,10 +1,10 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { circleDiameter, ease, extraRamp, layerFrame, originPx, wipePivot, wipeR, withAlpha, MIN_SCALE, type Cfg, type FxDef } from '@/lib/toolCardFx';
 import { barAlpha, barSegments, followDeco, gradPoints, mixHex, paintColors, pieceColor, pieceShape, pieceSize, studioPiece, studioPieceCount, tintAlpha, tintColors, type StudioBar, type StudioStyle } from '@/lib/fxStudio';
-import type { FxValues } from './useTransition';
+import type { FrameFn, FxValues } from './fxTypes';
+import { FxView } from './FxView';
 import { Shape } from './PieceShape';
 
 /**
@@ -16,7 +16,10 @@ import { Shape } from './PieceShape';
  */
 const Z = 5;
 const gradColors = (c: string[]) => c as unknown as readonly [string, string, ...string[]];
-const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const clamp01 = (v: number) => {
+  'worklet';
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+};
 const glowShadow = (px: number, color: string) => ({ boxShadow: `0 0 ${px}px ${color}` }) as object;
 
 /** Growth of a rect / circle / spin window at progress p (same formula as the engine). */
@@ -29,12 +32,15 @@ const grow = (cfg: Cfg, p: number) => {
 /* ------------------------------ tint ------------------------------ */
 function Tint({ v, style }: { v: FxValues; style: StudioStyle }) {
   const t = style.tint;
-  const st = useAnimatedStyle(() => ({ opacity: v.active.value * tintAlpha(t, v.p.value) }), [t]);
+  const frame = useMemo<FrameFn>(() => (p, active) => {
+    'worklet';
+    return { opacity: active * tintAlpha(t, p) };
+  }, [t]);
   const g = gradPoints(t.ang);
   return (
-    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { zIndex: Z - 1 }, st]}>
+    <FxView v={v} frame={frame} pointerEvents="none" style={[StyleSheet.absoluteFill, { zIndex: Z - 1 }]}>
       <LinearGradient colors={gradColors(tintColors(t))} start={g.start} end={g.end} style={StyleSheet.absoluteFill} />
-    </Animated.View>
+    </FxView>
   );
 }
 
@@ -43,9 +49,10 @@ function Tint({ v, style }: { v: FxValues; style: StudioStyle }) {
 function WipeBar({ v, cfg, W, H, pr, bar, accent }: { v: FxValues; cfg: Cfg; W: number; H: number; pr: number; bar: StudioBar; accent: string }) {
   const R = wipeR(W, H), L = 2 * R;
   const { x: px, y: py } = wipePivot(W, H);
-  const st = useAnimatedStyle(() => {
-    const f = layerFrame(cfg, W, H, pr, ease(cfg.e, v.p.value, cfg.ep));
-    return { opacity: v.active.value * barAlpha(bar, v.p.value), transform: f.ct as never };
+  const frame = useMemo<FrameFn>(() => (p, active) => {
+    'worklet';
+    const f = layerFrame(cfg, W, H, pr, ease(cfg.e, p, cfg.ep));
+    return { opacity: active * barAlpha(bar, p), transform: f.ct };
   }, [cfg, W, H, pr, bar]);
   const { a, b, grad } = paintColors(bar.paint, accent);
   const size = bar.size, top = L - R, len = 2 * R;
@@ -69,11 +76,11 @@ function WipeBar({ v, cfg, W, H, pr, bar, accent }: { v: FxValues; cfg: Cfg; W: 
     ));
   } else core = solid(L - size / 2, size, 'core');
   return (
-    <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: px - L, top: py - L, width: L, height: 2 * L, transformOrigin: '100% 50%', zIndex: Z }, st]}>
+    <FxView v={v} frame={frame} pointerEvents="none" style={{ position: 'absolute', left: px - L, top: py - L, width: L, height: 2 * L, transformOrigin: '100% 50%', zIndex: Z }}>
       {bar.trail > 0 ? strip(L - size / 2 - bar.trail, bar.trail, withAlpha(bar.trailColor || mid, 0), withAlpha(bar.trailColor || mid, 0.6), 'trail') : null}
       {bar.glow > 0 ? <>{strip(L - size / 2 - bar.glow, bar.glow, withAlpha(mid, 0), withAlpha(mid, 0.55), 'gl')}{strip(L + size / 2, bar.glow, withAlpha(mid, 0.55), withAlpha(mid, 0), 'gr')}</> : null}
       {core}
-    </Animated.View>
+    </FxView>
   );
 }
 
@@ -104,23 +111,25 @@ function Lines({ bar, accent, radius }: { bar: StudioBar; accent: string; radius
 function FrameBar({ v, cfg, W, H, bar, accent }: { v: FxValues; cfg: Cfg; W: number; H: number; bar: StudioBar; accent: string }) {
   const { x: ox, y: oy } = originPx(cfg, W, H);
   const turn = cfg.k === 4;
-  const outer = useAnimatedStyle(() => {
-    const { e } = grow(cfg, v.p.value);
-    return { opacity: v.active.value * barAlpha(bar, v.p.value) * extraRamp(e), transform: turn ? [{ rotate: `${cfg.a0 * (1 - e)}deg` }] : [] } as never;
-  }, [cfg, bar]);
-  const box = useAnimatedStyle(() => {
-    const { s } = grow(cfg, v.p.value);
+  const outer = useMemo<FrameFn>(() => (p, active) => {
+    'worklet';
+    const { e } = grow(cfg, p);
+    return { opacity: active * barAlpha(bar, p) * extraRamp(e), transform: turn ? [{ rotate: `${cfg.a0 * (1 - e)}deg` }] : [] };
+  }, [cfg, bar, turn]);
+  const box = useMemo<FrameFn>(() => (p) => {
+    'worklet';
+    const { s } = grow(cfg, p);
     const sx = cfg.ax ? s : 1, sy = cfg.ay ? s : 1;
     return { left: ox - ox * sx, top: oy - oy * sy, width: W * sx, height: H * sy };
-  }, [cfg, W, H]);
+  }, [cfg, W, H, ox, oy]);
   const { a, b, grad } = paintColors(bar.paint, accent);
   const radius = bar.round ? Math.min(28, bar.size * 4 + 8) : 0;
   return (
-    <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: 0, top: 0, width: W, height: H, transformOrigin: `${ox}px ${oy}px`, zIndex: Z }, outer]}>
-      <Animated.View style={[{ position: 'absolute', borderRadius: radius }, bar.glow > 0 ? glowShadow(bar.glow, grad ? mixHex(a, b, 0.5) : a) : null, box]}>
+    <FxView v={v} frame={outer} pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width: W, height: H, transformOrigin: `${ox}px ${oy}px`, zIndex: Z }}>
+      <FxView v={v} frame={box} style={[{ position: 'absolute', borderRadius: radius }, bar.glow > 0 ? glowShadow(bar.glow, grad ? mixHex(a, b, 0.5) : a) : null]}>
         <Lines bar={bar} accent={accent} radius={radius} />
-      </Animated.View>
-    </Animated.View>
+      </FxView>
+    </FxView>
   );
 }
 
@@ -128,16 +137,17 @@ function FrameBar({ v, cfg, W, H, bar, accent }: { v: FxValues; cfg: Cfg; W: num
 function RingBar({ v, cfg, W, H, bar, accent }: { v: FxValues; cfg: Cfg; W: number; H: number; bar: StudioBar; accent: string }) {
   const { x: ox, y: oy } = originPx(cfg, W, H);
   const D = circleDiameter(cfg, W, H);
-  const st = useAnimatedStyle(() => {
-    const { e, s } = grow(cfg, v.p.value);
+  const frame = useMemo<FrameFn>(() => (p, active) => {
+    'worklet';
+    const { e, s } = grow(cfg, p);
     const d = D * s;
-    return { opacity: v.active.value * barAlpha(bar, v.p.value) * extraRamp(e), left: ox - d / 2, top: oy - d / 2, width: d, height: d, borderRadius: d / 2 };
-  }, [cfg, W, H, bar]);
+    return { opacity: active * barAlpha(bar, p) * extraRamp(e), left: ox - d / 2, top: oy - d / 2, width: d, height: d, borderRadius: d / 2 };
+  }, [cfg, D, ox, oy, bar]);
   const { a, b, grad } = paintColors(bar.paint, accent);
   return (
-    <Animated.View pointerEvents="none" style={[{ position: 'absolute', zIndex: Z }, bar.glow > 0 ? glowShadow(bar.glow, grad ? mixHex(a, b, 0.5) : a) : null, st]}>
+    <FxView v={v} frame={frame} pointerEvents="none" style={[{ position: 'absolute', zIndex: Z }, bar.glow > 0 ? glowShadow(bar.glow, grad ? mixHex(a, b, 0.5) : a) : null]}>
       <Lines bar={bar} accent={accent} radius={D} />
-    </Animated.View>
+    </FxView>
   );
 }
 
@@ -146,18 +156,19 @@ function Piece({ v, cfg, def, style, W, H, i, accent }: { v: FxValues; cfg: Cfg;
   const e = style.els;
   const size = pieceSize(e, style.seed, i);
   const half = Math.ceil(size * 0.9);
-  const deco = followDeco(e, def, style.seed, i);
+  const deco = useMemo(() => followDeco(e, def, style.seed, i), [e, def, style.seed, i]);
   const color = pieceColor(e, i, accent);
-  const st = useAnimatedStyle(() => {
-    const b = studioPiece(style, def, deco, cfg, W, H, v.p.value, i);
-    return { opacity: v.active.value * clamp01(b.o), transform: [{ translateX: b.x - half }, { translateY: b.y - half }, { rotate: `${b.r}deg` }, { scale: b.s }] };
-  }, [style, def, cfg, W, H, i]);
+  const frame = useMemo<FrameFn>(() => (p, active) => {
+    'worklet';
+    const b = studioPiece(style, def, deco, cfg, W, H, p, i);
+    return { opacity: active * Math.min(1, Math.max(0, b.o)), transform: [{ translateX: b.x - half }, { translateY: b.y - half }, { rotate: `${b.r}deg` }, { scale: b.s }] };
+  }, [style, def, deco, cfg, W, H, i, half]);
   return (
-    <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: 0, top: 0, width: 2 * half, height: 2 * half, alignItems: 'center', justifyContent: 'center', zIndex: Z }, st]}>
+    <FxView v={v} frame={frame} pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width: 2 * half, height: 2 * half, alignItems: 'center', justifyContent: 'center', zIndex: Z }}>
       <View style={[{ alignItems: 'center', justifyContent: 'center', borderRadius: size }, e.glow > 0 ? glowShadow(e.glow, color) : null]}>
         <Shape shape={pieceShape(e, i)} size={size} color={color} />
       </View>
-    </Animated.View>
+    </FxView>
   );
 }
 
